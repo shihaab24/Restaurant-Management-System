@@ -1,0 +1,53 @@
+{
+  "name": "@ahvanam/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/server.ts",
+    "start": "node dist/src/server.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "secrets": "tsx scripts/generate-secrets.ts",
+    "provision": "tsx --env-file=.env scripts/provision.ts",
+    "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
+    "import-menu": "tsx --env-file=.env scripts/import-menu.ts",
+    "auth-unblock": "tsx --env-file=.env scripts/auth-unblock.ts",
+    "local": "tsx scripts/local.ts"
+  },
+  "dependencies": {
+    "@ahvanam/shared": "^0.1.0",
+    "@imagekit/nodejs": "^7.15.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "ipaddr.js": "^2.5.0",
+    "jose": "^6.3.1",
+    "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
+    "nodemailer": "^11.1.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "sharp": "^0.35.6",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/smtp-server": "^3.5.13",
+    "@types/supertest": "^7.2.1",
+    "mongodb-memory-server": "^12.1.0",
+    "postal-mime": "^4.3.0",
+    "smtp-server": "^3.23.1",
+    "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-e2e/
+.env
+.env.local
+.data/
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+*.tsbuildinfo
+docs/screens/*.tmp.png

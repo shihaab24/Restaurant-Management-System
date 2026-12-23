@@ -1,0 +1,26 @@
+@import '@fontsource-variable/wix-madefor-display/wght.css';
+@import '@fontsource-variable/instrument-sans/wght.css';
+@import '@fontsource-variable/spline-sans-mono/wght.css';
+@import '@fontsource-variable/noto-sans-telugu/wght.css';
+/* Our own classes win over Tailwind's when a name (inline, table, ring) is used by both. */
+@layer theme, utilities, components;
+@import 'tailwindcss/theme.css' layer(theme);
+@import './tokens.css';
+@import './components.css' layer(components);
+@import './additions.css' layer(components);
+@import 'tailwindcss/utilities.css' layer(utilities);
+/* Names we use for our own parts, so Tailwind must not add its styles to them. */
+@source not inline('{ring,inline,table,static,visible,border,filter,container,transform,resize}');
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-card: var(--card);
+  --color-low: var(--low);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-brand: var(--brand);
+  --color-title: var(--title);
+  --font-display: var(--display);
+  --font-mono: var(--mono);
+}

@@ -1,0 +1,42 @@
+# 007 Public menu and import
+
+**Status:** Built, pending review (autonomous build mode, §22.1)
+**Constitution:** §7
+
+## Problem and outcome
+Guests need the menu on their phone, and the current menu must not be typed in by hand.
+
+A QR code opens a fast public menu. A file fills it.
+
+## Users and permissions
+Public reads. Admin imports and copies. The permission table is in §4 and `shared/src/permissions`.
+
+## Scope
+**In:** Public menu, QR code, import with a check first, copy between outlets.
+
+**Out:** Ordering by guests, reservations, accounts.
+
+## Main and failure flows
+Choose a CSV file, see every change and problem, then save. Any problem saves nothing. Saving the same file twice changes nothing.
+
+## Rules
+- The public answer holds only listed fields.
+- Import never removes a dish.
+- Copy skips dishes that are already there.
+- Browsers check with the server on every load, so a hidden dish is gone at once.
+
+## Screens
+`/m/:slug`, `/menu/import`, QR in `/settings`. Each has loading, empty, error and offline states. `docs/SCREEN_MAP.md` lists the designs used.
+
+## Data, API and events
+`GET /public/outlets/:slug/menu`, `POST /menu/import`, `POST /menu/copy`.
+
+## Acceptance criteria
+- The menu opens without signing in
+- A dry run shows adds, changes and problems
+- A second import changes nothing
+
+## Still needed from people
+The current static menu file. A speed test on 4G.
+
+Open questions are in `docs/decisions/open-questions.md`.
