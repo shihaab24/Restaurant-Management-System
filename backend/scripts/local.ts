@@ -58,10 +58,9 @@ async function main() {
     MONGODB_URI: `mongodb://127.0.0.1:${ports.mongo}/ahvanam?replicaSet=rs0`,
     PORT: String(ports.api),
     APP_ORIGIN: `http://localhost:${ports.web}`,
-    BREVO_API_URL: `http://127.0.0.1:${ports.inbox}/v3/smtp/email`,
-    BREVO_API_KEY: 'local-dev',
-    BREVO_SENDER_EMAIL: 'no-reply@demo.test',
-    BREVO_SENDER_NAME: 'Ahvanam',
+    LOCAL_MAIL_URL: `http://127.0.0.1:${ports.inbox}/v3/smtp/email`,
+    GMAIL_SENDER_EMAIL: 'no-reply@demo.test',
+    GMAIL_SENDER_NAME: 'Ahvanam',
     LOG_LEVEL: process.env.LOG_LEVEL ?? 'warn',
     VITE_DEV_API: `http://localhost:${ports.api}`,
   };

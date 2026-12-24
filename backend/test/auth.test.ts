@@ -237,53 +237,133 @@ describe('settings', () => {
       APP_ORIGIN: 'http://x',
       JWT_SECRET: s,
       OTP_HMAC_SECRET: t,
-      BREVO_SENDER_EMAIL: 'a@b.c',
+      GMAIL_SENDER_EMAIL: 'a@b.c',
     };
-    expect(() => loadEnv(base)).toThrow(/IMAGEKIT_PRIVATE_KEY[\s\S]*BREVO_API_KEY[\s\S]*https/);
+    expect(() => loadEnv(base)).toThrow(
+      /IMAGEKIT_PRIVATE_KEY[\s\S]*GMAIL_CLIENT_ID[\s\S]*GMAIL_CLIENT_SECRET[\s\S]*GMAIL_REFRESH_TOKEN[\s\S]*https/,
+    );
+    expect(() =>
+      loadEnv({
+        ...base,
+        APP_ORIGIN: 'https://x',
+        IMAGEKIT_PRIVATE_KEY: 'ik-key',
+        IMAGEKIT_URL_ENDPOINT: 'https://ik.imagekit.io/demo',
+        GMAIL_CLIENT_ID: 'cid',
+        GMAIL_CLIENT_SECRET: 'csec',
+        GMAIL_REFRESH_TOKEN: 'rtok',
+        LOCAL_MAIL_URL: 'http://127.0.0.1:8025/v3/smtp/email',
+      }),
+    ).toThrow(/LOCAL_MAIL_URL/);
     expect(() => loadEnv({ ...base, OTP_HMAC_SECRET: s })).toThrow(/different/);
   });
-  it('sends mail through the Brevo HTTPS API and throws on API errors without leaking the key', async () => {
-    const { setMailProvider, sendMail } = await import('../src/integrations/email/mailer.js');
-    const calls: { url: string; init: RequestInit }[] = [];
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (url, init) => {
-      calls.push({ url: typeof url === 'string' ? url : url instanceof URL ? url.href : url.url, init: init ?? {} });
-      return Promise.resolve(
-        calls.length === 1
-          ? new Response(JSON.stringify({ messageId: 'ok' }), { status: 201 })
-          : new Response(JSON.stringify({ code: 'unauthorized', message: 'Key not found' }), { status: 401 }),
-      );
+});
+
+describe('Gmail API email delivery', () => {
+  it('encodes an RFC 2822 message in Base64URL and sends it via the Gmail client', async () => {
+    const { buildRawEmail, createGmailProvider } = await import('../src/integrations/email/mailer.js');
+    const calls: { params: { userId?: string; requestBody?: { raw?: string } }; opts?: { timeout?: number } }[] =
+      [];
+    const fakeGmail = {
+      users: {
+        messages: {
+          send: (
+            params: { userId?: string; requestBody?: { raw?: string } },
+            opts?: { timeout?: number },
+          ) => {
+            calls.push({ params, opts });
+            return Promise.resolve({ status: 200, data: { id: 'msg-123' } });
+          },
+        },
+      },
     };
-    setMailProvider(undefined);
-    try {
-      const res = await sendMail('guest@demo.test', {
-        subject: 'Your Ahvanam sign-in code',
-        text: 'Hello 123456',
-        html: '<p>Hello 123456</p>',
-      });
-      expect(res).toBe('sent');
-      expect(calls[0]!.url).toBe('https://api.brevo.com/v3/smtp/email');
-      expect((calls[0]!.init.headers as Record<string, string>)['api-key']).toBe('test-key');
-      const sent = JSON.parse(calls[0]!.init.body as string) as {
-        sender: { email: string; name: string };
-        to: { email: string }[];
-        subject: string;
-        htmlContent: string;
-        textContent: string;
-      };
-      expect(sent).toEqual({
-        sender: { email: 'test@demo.test', name: 'Ahvanam Test' },
-        to: [{ email: 'guest@demo.test' }],
-        subject: 'Your Ahvanam sign-in code',
-        htmlContent: '<p>Hello 123456</p>',
-        textContent: 'Hello 123456',
-      });
-      await expect(
-        sendMail('guest@demo.test', { subject: 'Test', text: 'Hi', html: '<p>Hi</p>' }),
-      ).rejects.toThrow(/HTTP 401.*unauthorized/);
-    } finally {
-      globalThis.fetch = realFetch;
-      setMailProvider({ send: (to, mail) => (outbox.push({ to, mail }), Promise.resolve()) });
+    const p = createGmailProvider(fakeGmail as never, {
+      email: 'sender@gmail.com',
+      name: 'Ahwanam Restaurant',
+    });
+    await p.send('guest@demo.test', {
+      subject: 'Your Ahvanam sign-in code',
+      text: 'Hello 123456',
+      html: '<p>Hello 123456</p>',
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.params.userId).toBe('me');
+    expect(calls[0]!.opts?.timeout).toBe(15_000);
+    const decoded = Buffer.from(calls[0]!.params.requestBody!.raw!, 'base64url').toString('utf8');
+    expect(decoded).toContain('<sender@gmail.com>');
+    expect(decoded).toContain('To: guest@demo.test');
+    expect(decoded).toContain('MIME-Version: 1.0');
+    expect(decoded).toContain('Content-Type: multipart/alternative;');
+    expect(decoded).toContain(Buffer.from('Hello 123456', 'utf8').toString('base64'));
+    expect(decoded).toContain(Buffer.from('<p>Hello 123456</p>', 'utf8').toString('base64'));
+    // Header helper itself produces valid Base64URL without +, /, or = padding.
+    const raw = buildRawEmail('a@b.c', 'Test\r\nInjected', 'x@y.z', {
+      subject: 'Subj\r\nInjected',
+      text: 'hi',
+      html: '<p>hi</p>',
+    });
+    expect(raw).not.toMatch(/[+/=]/);
+    const sanitized = Buffer.from(raw, 'base64url').toString('utf8');
+    expect(sanitized).not.toContain('\r\nInjected');
+  });
+
+  it('refreshes an expired access token automatically using the refresh token', async () => {
+    const { google } = await import('googleapis');
+    let refreshed = false;
+    class TestOAuth2 extends google.auth.OAuth2 {
+      protected override refreshTokenNoCache(refreshToken?: string | null) {
+        refreshed = refreshToken === 'valid-refresh-token';
+        return Promise.resolve({
+          tokens: {
+            access_token: 'fresh-access-token',
+            refresh_token: 'valid-refresh-token',
+            expiry_date: Date.now() + 3_600_000,
+          },
+          res: null,
+        });
+      }
     }
+    const oauth2 = new TestOAuth2('cid', 'csec', 'http://localhost:3000/oauth2callback');
+    oauth2.setCredentials({
+      access_token: 'expired-token',
+      refresh_token: 'valid-refresh-token',
+      expiry_date: Date.now() - 60_000,
+    });
+    const headers = await oauth2.getRequestHeaders(
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+    );
+    expect(refreshed).toBe(true);
+    expect(headers.get('authorization')).toBe('Bearer fresh-access-token');
+  });
+
+  it('handles Gmail API errors safely without exposing credentials or OTPs', async () => {
+    const { createGmailProvider } = await import('../src/integrations/email/mailer.js');
+    const fakeGmail = {
+      users: {
+        messages: {
+          send: () =>
+            Promise.reject(
+              Object.assign(new Error('Request had insufficient authentication scopes.'), {
+                response: {
+                  status: 403,
+                  data: {
+                    error: {
+                      message: 'Request had insufficient authentication scopes.',
+                      errors: [{ reason: 'insufficientPermissions' }],
+                    },
+                  },
+                },
+              }),
+            ),
+        },
+      },
+    };
+    const p = createGmailProvider(fakeGmail as never, { email: 'sender@gmail.com', name: 'Ahwanam' });
+    await expect(
+      p.send('guest@demo.test', {
+        subject: 'Your Ahvanam sign-in code',
+        text: 'Code 654321',
+        html: '<p>Code 654321</p>',
+      }),
+    ).rejects.toThrow(/\(HTTP 403\): insufficientPermissions/);
   });
 });

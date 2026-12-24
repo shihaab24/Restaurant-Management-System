@@ -39,6 +39,7 @@ export interface Tokens {
 export const authService = {
   /** The answer is the same whether or not the email belongs to someone, including the limits (§12). */
   async requestOtp(email: string) {
+    logger.info({ to: maskEmail(email) }, 'OTP email request received');
     const code = newOtp();
     if (!(await otps.issue(email, hashOtp(email, code))))
       throw new AppError(429, 'OTP_LIMIT', 'Please wait before asking for another code', {
