@@ -43,7 +43,35 @@ export async function startDevMail(smtpPort = 1025, webPort = 8025): Promise<() 
   });
   const web = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0]!;
-    const json = (v: unknown) => res.setHeader('content-type', 'application/json').end(JSON.stringify(v));
+    const json = (v: unknown, status = 200) =>
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    if (req.method === 'POST' && path === '/v3/smtp/email') {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            to?: { email?: string }[];
+            subject?: string;
+            htmlContent?: string;
+            textContent?: string;
+          };
+          box.unshift({
+            ID: String(Date.now()) + String(box.length),
+            Created: new Date().toISOString(),
+            Subject: body.subject ?? '',
+            To: (body.to ?? []).map((r) => ({ Address: r.email ?? '' })),
+            Text: body.textContent ?? '',
+            HTML: body.htmlContent ?? '',
+          });
+          box.length = Math.min(box.length, 300);
+          json({ messageId: box[0]!.ID }, 201);
+        } catch {
+          json({ code: 'invalid_parameter', message: 'Invalid JSON payload' }, 400);
+        }
+      });
+      return;
+    }
     if (path === '/api/v1/messages') return json({ messages: box.map(({ Text: _t, HTML: _h, ...m }) => m) });
     const id = /^\/(?:api\/v1\/message\/)?(\d+)$/.exec(path)?.[1];
     const m = box.find((x) => x.ID === id);

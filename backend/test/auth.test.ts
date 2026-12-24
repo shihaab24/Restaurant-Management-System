@@ -237,10 +237,53 @@ describe('settings', () => {
       APP_ORIGIN: 'http://x',
       JWT_SECRET: s,
       OTP_HMAC_SECRET: t,
-      SMTP_HOST: 'x',
-      MAIL_FROM: 'a@b.c',
+      BREVO_SENDER_EMAIL: 'a@b.c',
     };
-    expect(() => loadEnv(base)).toThrow(/IMAGEKIT_PRIVATE_KEY[\s\S]*SMTP_USER[\s\S]*https/);
+    expect(() => loadEnv(base)).toThrow(/IMAGEKIT_PRIVATE_KEY[\s\S]*BREVO_API_KEY[\s\S]*https/);
     expect(() => loadEnv({ ...base, OTP_HMAC_SECRET: s })).toThrow(/different/);
+  });
+  it('sends mail through the Brevo HTTPS API and throws on API errors without leaking the key', async () => {
+    const { setMailProvider, sendMail } = await import('../src/integrations/email/mailer.js');
+    const calls: { url: string; init: RequestInit }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, init) => {
+      calls.push({ url: typeof url === 'string' ? url : url instanceof URL ? url.href : url.url, init: init ?? {} });
+      return Promise.resolve(
+        calls.length === 1
+          ? new Response(JSON.stringify({ messageId: 'ok' }), { status: 201 })
+          : new Response(JSON.stringify({ code: 'unauthorized', message: 'Key not found' }), { status: 401 }),
+      );
+    };
+    setMailProvider(undefined);
+    try {
+      const res = await sendMail('guest@demo.test', {
+        subject: 'Your Ahvanam sign-in code',
+        text: 'Hello 123456',
+        html: '<p>Hello 123456</p>',
+      });
+      expect(res).toBe('sent');
+      expect(calls[0]!.url).toBe('https://api.brevo.com/v3/smtp/email');
+      expect((calls[0]!.init.headers as Record<string, string>)['api-key']).toBe('test-key');
+      const sent = JSON.parse(calls[0]!.init.body as string) as {
+        sender: { email: string; name: string };
+        to: { email: string }[];
+        subject: string;
+        htmlContent: string;
+        textContent: string;
+      };
+      expect(sent).toEqual({
+        sender: { email: 'test@demo.test', name: 'Ahvanam Test' },
+        to: [{ email: 'guest@demo.test' }],
+        subject: 'Your Ahvanam sign-in code',
+        htmlContent: '<p>Hello 123456</p>',
+        textContent: 'Hello 123456',
+      });
+      await expect(
+        sendMail('guest@demo.test', { subject: 'Test', text: 'Hi', html: '<p>Hi</p>' }),
+      ).rejects.toThrow(/HTTP 401.*unauthorized/);
+    } finally {
+      globalThis.fetch = realFetch;
+      setMailProvider({ send: (to, mail) => (outbox.push({ to, mail }), Promise.resolve()) });
+    }
   });
 });

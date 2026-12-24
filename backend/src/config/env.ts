@@ -31,12 +31,19 @@ const schema = z
     JWT_PREVIOUS_KID: z.string().optional(),
     JWT_PREVIOUS_SECRET: z.string().optional(),
     OTP_HMAC_SECRET: secret('OTP_HMAC_SECRET is missing'),
-    SMTP_HOST: required('SMTP_HOST is missing'),
-    SMTP_PORT: z.coerce.number().int().default(587),
-    SMTP_SECURE: z.stringbool().default(false),
-    SMTP_USER: z.string().default(''),
-    SMTP_PASS: z.string().default(''),
-    MAIL_FROM: required('MAIL_FROM must be the sender address'),
+    BREVO_API_KEY: z.string().default(''),
+    BREVO_SENDER_EMAIL: z
+      .string({ error: 'BREVO_SENDER_EMAIL must be the verified sender email address' })
+      .trim()
+      .toLowerCase()
+      .max(254)
+      .refine((v) => !isPlaceholder(v), {
+        message: 'BREVO_SENDER_EMAIL must be the verified sender email address',
+      })
+      .pipe(z.email('BREVO_SENDER_EMAIL must be a valid email address')),
+    BREVO_SENDER_NAME: z.string().trim().min(1).default('Ahvanam'),
+    // Optional override used only by local dev/tests to route to the local inbox.
+    BREVO_API_URL: z.string().trim().optional(),
     MAIL_ALLOWLIST: z
       .string()
       .default('')
@@ -59,8 +66,10 @@ const schema = z
         fail('IMAGEKIT_PRIVATE_KEY', 'IMAGEKIT_PRIVATE_KEY is required outside local development');
       if (isPlaceholder(v.IMAGEKIT_URL_ENDPOINT))
         fail('IMAGEKIT_URL_ENDPOINT', 'IMAGEKIT_URL_ENDPOINT is required outside local development');
-      if (isPlaceholder(v.SMTP_USER) || isPlaceholder(v.SMTP_PASS))
-        fail('SMTP_USER', 'SMTP_USER and SMTP_PASS are required outside local development');
+      if (isPlaceholder(v.BREVO_API_KEY))
+        fail('BREVO_API_KEY', 'BREVO_API_KEY is required outside local development');
+      if (v.BREVO_API_URL && !v.BREVO_API_URL.startsWith('https://'))
+        fail('BREVO_API_URL', 'BREVO_API_URL must use https outside local development');
       if (v.APP_ORIGIN.some((o) => !o.startsWith('https://')))
         fail('APP_ORIGIN', 'APP_ORIGIN must use https outside local development');
     }

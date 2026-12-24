@@ -24,8 +24,9 @@ setEnvForTests(
     APP_ORIGIN: ORIGIN,
     JWT_SECRET: secret(),
     OTP_HMAC_SECRET: secret(),
-    SMTP_HOST: 'unused',
-    MAIL_FROM: 'test@demo.test',
+    BREVO_API_KEY: 'test-key',
+    BREVO_SENDER_EMAIL: 'test@demo.test',
+    BREVO_SENDER_NAME: 'Ahvanam Test',
     MAIL_ALLOWLIST: '@demo.test',
   }),
 );
