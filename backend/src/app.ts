@@ -1,3 +1,7 @@
+
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { randomUUID } from 'node:crypto';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -24,6 +28,13 @@ import { openApi } from './openapi.js';
 
 export function createApp(): Express {
   const app = express();
+
+  // Frontend production build directory
+  const frontendDist = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../../frontend/dist',
+  );
+
   app.disable('x-powered-by');
   app.set('trust proxy', env().TRUST_PROXY);
   app.use(pinoHttp({ logger, genReqId: () => randomUUID(), autoLogging: env().NODE_ENV !== 'test' }));
@@ -31,30 +42,54 @@ export function createApp(): Express {
     res.set('X-Request-Id', requestId(req));
     next();
   });
+
   app.use(helmet());
+
   app.use(
-    cors({ origin: env().APP_ORIGIN, credentials: true, exposedHeaders: ['X-Request-Id'], maxAge: 600 }),
+    cors({
+      origin: env().APP_ORIGIN,
+      credentials: true,
+      exposedHeaders: ['X-Request-Id'],
+      maxAge: 600,
+    }),
   );
+
   app.get('/health', (_req, res) => void res.json({ ok: true }));
+
   app.get('/ready', (_req, res) => {
     const ready = mongoose.connection.readyState === mongoose.ConnectionStates.connected;
     res.status(ready ? 200 : 503).json({ ok: ready });
   });
-  if (usesDisk())
-    app.use(MEDIA_PATH, express.static(mediaFolder(), { immutable: true, maxAge: '365d', index: false }));
+
+  if (usesDisk()) {
+    app.use(
+      MEDIA_PATH,
+      express.static(mediaFolder(), {
+        immutable: true,
+        maxAge: '365d',
+        index: false,
+      }),
+    );
+  }
+
   app.use(cookieParser());
+
   app.use('/api/v1/outlets/:outletId/menu/import', express.json({ limit: '1200kb' }));
   app.use(express.json({ limit: '100kb' }));
+
   app.use('/api/v1', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
 
+  // API routes
   app.get('/api/v1/openapi.json', (_req, res) => void res.json(openApi()));
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/public/outlets', publicRoutes);
   app.use('/api/v1/organizations/:organizationId/reports', organizationReportRoutes);
+
   const outlet = '/api/v1/outlets/:outletId';
+
   app.use(`${outlet}/staff`, staffRoutes);
   app.use(`${outlet}/menu`, menuRoutes);
   app.use(`${outlet}/days`, dayRoutes);
@@ -64,7 +99,29 @@ export function createApp(): Express {
   app.use(`${outlet}/bills`, billRoutes);
   app.use(`${outlet}/reports`, reportRoutes);
   app.use(outlet, outletRoutes);
+
+  // Serve React/Vite production frontend
+  app.use(express.static(frontendDist));
+
+  // React SPA fallback for frontend routes
+  app.use((req, res, next) => {
+    if (
+      req.method !== 'GET' ||
+      req.path.startsWith('/api/') ||
+      req.path === '/health' ||
+      req.path === '/ready'
+    ) {
+      return next();
+    }
+
+    res.sendFile(resolve(frontendDist, 'index.html'), (err) => {
+      if (err) next(err);
+    });
+  });
+
+  // Error handlers must remain last
   app.use(notFoundHandler);
   app.use(errorHandler);
+
   return app;
 }
