@@ -19,9 +19,15 @@ export async function signIn(page: Page, email: string) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   // One person can ask for a code once a minute, so a second sign-in in the same run has to wait its turn.
+  // The box for the code opens then too, for a code that was sent before, so the note tells which one it is.
   await expect(async () => {
+    if (await page.getByLabel('Email').isHidden()) {
+      await page.goto('/login');
+      await page.getByLabel('Email').fill(email);
+    }
     await page.getByRole('button', { name: 'Send code' }).click();
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible({ timeout: 3000 });
+    await expect(page.getByText('If you already have a code')).toHaveCount(0, { timeout: 500 });
   }).toPass({ timeout: 75_000, intervals: [5000] });
   let code = '';
   await expect

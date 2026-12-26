@@ -9,6 +9,7 @@ import {
   formatPaise,
   isGstin,
   localDate,
+  gstStateMismatch,
   parseRupees,
   periodRange,
   shiftPeriod,
@@ -67,6 +68,9 @@ describe('bill calculation (§10)', () => {
   });
   it('reads and shows rupees', () => {
     expect(parseRupees('680.5')).toBe(68050);
+    expect(['1,000', '₹1,25,000', 'Rs. 180', ' 1 000.5 '].map(parseRupees)).toEqual([
+      100000, 12500000, 18000, 100050,
+    ]);
     expect(parseRupees('-5')).toBeNull();
     expect(parseRupees('1e3')).toBeNull();
     expect(formatPaise(12345600)).toBe('₹1,23,456');
@@ -100,7 +104,8 @@ describe('permissions (§4)', () => {
     expect(can('waiter', 'bill.issue')).toBe(false);
     expect(can('waiter', 'order.cancel')).toBe(false);
     expect(can('waiter', 'history.view')).toBe(false);
-    expect(can('cashier', 'order.submit')).toBe(false);
+    // Rows 56 and 57 of the bug sheet: a cashier may take orders too.
+    expect(can('cashier', 'order.submit')).toBe(true);
     expect(can('cashier', 'day.reopen')).toBe(false);
     expect(can('cashier', 'menu.manage')).toBe(false);
     expect(can('cashier', 'staff.manage')).toBe(false);
@@ -111,4 +116,13 @@ describe('permissions (§4)', () => {
 it('checks the GSTIN check digit', () => {
   expect(isGstin('27AAPFU0939F1ZV')).toBe(true);
   expect(isGstin('27AAPFU0939F1ZA')).toBe(false);
+});
+
+describe('a GSTIN and the address on the bill (row 21)', () => {
+  it('warns only when both are known and point to different states', () => {
+    expect(gstStateMismatch('37AAPFU0939F1ZU', 'Main Road, Palakollu 534260')).toBeFalsy();
+    expect(gstStateMismatch('27AAPFU0939F1ZV', 'Main Road, Palakollu 534260')).toBeTruthy();
+    expect(gstStateMismatch('27AAPFU0939F1ZV', 'Main Road')).toBeFalsy();
+    expect(gstStateMismatch('', 'Main Road, Palakollu 534260')).toBeFalsy();
+  });
 });

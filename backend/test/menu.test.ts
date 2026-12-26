@@ -1,7 +1,5 @@
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AppError } from '../src/common/errors.js';
-import { fetchImage, isPublicAddress, type Get } from '../src/integrations/images/fetch-image.js';
 import {
   client,
   dish,
@@ -86,7 +84,14 @@ describe('dishes', () => {
   });
   it('gives the public only listed fields', async () => {
     const res = await http.get(`/api/v1/public/outlets/${r.outlet.slug}/menu`).expect(200);
-    expect(Object.keys(res.body.outlet).sort()).toEqual(['address', 'coverUrl', 'logoUrl', 'name', 'phone']);
+    expect(Object.keys(res.body.outlet).sort()).toEqual([
+      'address',
+      'coverUrl',
+      'logoUrl',
+      'name',
+      'phone',
+      'reviewUrl',
+    ]);
     expect(res.body.items[0].state).toBeUndefined();
     expect(res.headers['cache-control']).toMatch(/public/);
     await http.get('/api/v1/public/outlets/nope/menu').expect(404);
@@ -113,45 +118,31 @@ describe('photos (§7)', () => {
       .post('/menu/items', dish(r.cat, 'Hot link', 1, { imageUrl: 'https://elsewhere.example/x.png' }))
       .expect(400);
   });
-  it('refuses links to internal addresses', async () => {
-    for (const url of [
-      'http://example.com/a.png',
-      'https://127.0.0.1/a',
-      'https://localhost/a',
-      'https://[::1]/a',
-      'https://10.0.0.8/a',
-      'https://192.168.1.1/a',
-      'https://169.254.169.254/latest',
-      'https://[::ffff:127.0.0.1]/a',
-      'https://0x7f000001/a',
-      'https://user:pw@example.com/a',
-    ])
-      expect([url, (await r.admin.post('/menu/images/from-url', { url })).status]).toEqual([url, 400]);
-    expect(['8.8.8.8', '2606:4700::1111'].map(isPublicAddress)).toEqual([true, true]);
-    expect(['100.64.0.1', 'fd00::1', '0.0.0.0', '224.0.0.1'].map(isPublicAddress)).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
-  });
-  it('checks every redirect, and stops after a few', async () => {
-    const to =
-      (location: string): Get =>
-      () =>
-        Promise.resolve({ status: 302, location, body: Buffer.alloc(0) });
-    await expect(fetchImage('https://example.com/a', to('https://169.254.169.254/'))).rejects.toThrow(
-      /public/,
-    );
-    await expect(fetchImage('https://example.com/a', to('http://example.com/b'))).rejects.toThrow(/https/);
-    await expect(fetchImage('https://example.com/a', to('/a'))).rejects.toThrow(/too many/);
-    await expect(
-      fetchImage('https://example.com/a', () => Promise.reject(new Error('x'))),
-    ).rejects.toBeInstanceOf(AppError);
-    const image = await png();
+  it('keeps a link to a photo elsewhere as it is, and never fetches it', async () => {
+    const link = `https://photos.example.com/dosa.jpg?${'x'.repeat(4000)}`;
+    const made = (
+      await r.admin.post('/menu/items', dish(r.cat, 'Linked', 1, { imageLink: link })).expect(201)
+    ).body;
+    expect(made).toMatchObject({ imageUrl: null, imageLink: link });
     expect(
-      await fetchImage('https://example.com/a', () => Promise.resolve({ status: 200, body: image })),
-    ).toBe(image);
+      (await r.admin.get('/menu')).body.items.find((i: { id: string }) => i.id === made.id).imageLink,
+    ).toBe(link);
+    for (const imageLink of ['http://example.com/a.png', 'javascript:alert(1)', `${link}${'x'.repeat(1000)}`])
+      await r.admin.post('/menu/items', dish(r.cat, 'Bad link', 1, { imageLink })).expect(400);
+    await r.admin.post('/menu/images/from-url', { url: link }).expect(404);
+  });
+  it('shows an upload before a link, and the link again when the upload is removed', async () => {
+    const link = 'https://photos.example.com/idli.jpg';
+    const { url } = (await r.admin.post('/menu/images').attach('photo', await png(), 'p.png')).body;
+    const input = dish(r.cat, 'Two photos', 1, { imageUrl: url, imageLink: link });
+    const made = (await r.admin.post('/menu/items', input).expect(201)).body;
+    const shown = async () =>
+      (await http.get(`/api/v1/public/outlets/${r.outlet.slug}/menu`).expect(200)).body.items.find(
+        (i: { id: string }) => i.id === made.id,
+      ).photoUrl;
+    expect(await shown()).toBe(url);
+    await r.admin.put(`/menu/items/${made.id}`, { ...input, imageUrl: null }).expect(200);
+    expect(await shown()).toBe(link);
   });
 });
 

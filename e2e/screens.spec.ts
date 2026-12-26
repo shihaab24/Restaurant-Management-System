@@ -55,8 +55,19 @@ test('sign-in and public menu', async ({ browser }) => {
     await page.getByRole('button', { name: 'Send code' }).click();
   });
   await shot(page, 'public-menu', go(page, '/m/demo-ahvanam'));
+  await shot(page, 'public-menu-categories', go(page, '/m/demo-ahvanam?food=all'));
+  await shot(page, 'public-menu-dishes', async () => {
+    await page.goto('/m/demo-ahvanam?food=all');
+    await page.locator('.cat').first().click();
+  });
+  await shot(page, 'public-menu-jump', async () => {
+    await page.goto('/m/demo-ahvanam?food=non_veg');
+    await page.locator('.cat').first().click();
+    await page.getByRole('button', { name: 'Categories', exact: true }).click();
+  });
+  await shot(page, 'public-menu-search', go(page, '/m/demo-ahvanam?food=all&q=biryani'));
   await page.getByRole('button', { name: 'తెలుగు' }).click();
-  await shot(page, 'public-menu-telugu', go(page, '/m/demo-ahvanam'));
+  await shot(page, 'public-menu-telugu', go(page, '/m/demo-ahvanam?food=all'));
   await shot(page, 'public-menu-missing', go(page, '/m/nothing-here'));
 });
 
@@ -120,6 +131,25 @@ test('admin screens', async ({ browser }) => {
     await open('T04')();
     await page.getByRole('link', { name: 'Add items' }).click();
   });
+  // Row 100 of the bug sheet: a phone held sideways still shows dishes, not only bars
+  await page.setViewportSize({ width: 740, height: 360 });
+  await open('T04')();
+  await page.getByRole('link', { name: 'Add items' }).click();
+  await page.getByRole('button', { name: 'Add Demo Curd Rice', exact: true }).click();
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/order-sideways.png` });
+  const free = await page.evaluate(() => {
+    const seen = [...document.querySelectorAll('.row-dish')].filter((d) => {
+      const { left, top, bottom, width, height } = d.getBoundingClientRect();
+      if (top < 0 || bottom > innerHeight) return false;
+      return d.contains(document.elementFromPoint(left + width / 3, top + height / 2));
+    });
+    return new Set(seen.map((d) => Math.round(d.getBoundingClientRect().top))).size;
+  });
+  expect(free).toBeGreaterThanOrEqual(2);
+  await page.getByRole('button', { name: 'View cart' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove Demo Curd Rice' }).click();
   await shot(page, 'order-choices', async () => {
     await open('T04')();
     await page.getByRole('link', { name: 'Add items' }).click();
@@ -183,7 +213,7 @@ test('admin screens', async ({ browser }) => {
   await page.goto('/orders');
   await page.waitForLoadState('networkidle');
   await page.context().setOffline(true);
-  await page.getByRole('searchbox', { name: 'Search bills' }).fill('T01');
+  await page.getByRole('combobox', { name: 'Search bills' }).fill('T01');
   await expect(page.getByText(/connection/i).first()).toBeVisible();
   await page.waitForTimeout(500);
   await expect(page.getByText(/^Reconnecting/)).toBeVisible();
