@@ -11,6 +11,7 @@ import {
   GST_RATES_BP,
   gstin,
   httpsUrl,
+  pictureAddress,
   MAX_LINK,
   nameKey,
   objectId,
@@ -78,7 +79,7 @@ const googleLink = z.union([
 /** A picture kept by this system, as the upload answered it. */
 const storedPhoto = z.string().max(MAX_LINK).nullable();
 /** A picture on another website, shown straight from there. */
-const photoLink = httpsUrl.nullable().default(null);
+export const photoLink = z.string().transform(pictureAddress).pipe(httpsUrl).nullable().default(null);
 export const outletDetails = z.strictObject({
   name: properName(60, 'Name'),
   address: postalAddress,
@@ -274,7 +275,9 @@ export const copyResult = z.object({
   skipped: z.number(),
   archived: z.number(),
 });
-export const importMenu = z.strictObject({ csv: z.string().min(1).max(1_000_000), dryRun: z.boolean() });
+/** Room for several hundred dishes with long photo links and Telugu text. */
+export const MAX_MENU_FILE = 3_000_000;
+export const importMenu = z.strictObject({ csv: z.string().min(1).max(MAX_MENU_FILE), dryRun: z.boolean() });
 export const importResult = z.object({
   dryRun: z.boolean(),
   rows: z.array(
@@ -286,6 +289,8 @@ export const importResult = z.object({
       name: z.string(),
       telugu: z.string(),
       diet: z.string(),
+      /** What the dish will show after the import: an upload first, then a link. */
+      photo: z.string().nullable(),
       prices: z.array(z.object({ name: z.string(), pricePaise: z.number() })),
       addOns: z.array(z.object({ name: z.string(), pricePaise: z.number() })),
     }),

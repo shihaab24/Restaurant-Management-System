@@ -855,3 +855,29 @@ td b,
     display: none !important;
   }
 }
+
+/* The import list: what each dish will show, before anything is saved */
+.thumb.small {
+  width: 72px;
+  height: 54px;
+}
+.thumb.small.none {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 2px;
+  color: var(--soft);
+  text-align: center;
+}
+.thumb.small.bad {
+  color: var(--danger);
+}
+.thumb.small.none small {
+  font-size: 10px;
+  line-height: 12px;
+}
+.ledger td.prices {
+  min-width: 170px;
+  max-width: 260px;
+  white-space: normal;
+}

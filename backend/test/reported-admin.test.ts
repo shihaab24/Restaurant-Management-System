@@ -106,12 +106,48 @@ describe('menu', () => {
     await load(mixed).expect(422);
     const long = await load(`${HEAD}${'C'.repeat(41)},Handi,veg,200,,`, true);
     expect(long.body.problems[0]).toMatchObject({ line: 2 });
-    const extra = await load(
-      'category,name,diet,price,image_url,descripton\nCurries,Handi,veg,200,x,y',
-      true,
-    );
-    expect(extra.body.notes).toEqual(['These columns are not used: image_url, descripton']);
+    const extra = await load('category,name,diet,price,spice,descripton\nCurries,Handi,veg,200,x,y', true);
+    expect(extra.body.notes).toEqual(['These columns are not used: spice, descripton']);
     expect(extra.body.problems).toEqual([]);
+  });
+  it('brings in the photo links of a file, and never takes a photo away', async () => {
+    const top = 'category,name,diet,price,option,Image URL\n';
+    const [a, b] = ['https://pics.example/a.jpg', 'https://pics.example/b.jpg?w=10&h=2'];
+    const google = `https://www.google.com/imgres?q=dal&imgurl=${encodeURIComponent(b)}&docid=1`;
+    const csv = `${top}Photos,Plain,veg,100,,${a}\nPhotos,Sizes,veg,50,Half,\nPhotos,Sizes,veg,90,Full,${google}\nPhotos,Wrong,veg,70,,picture.jpg\nPhotos,None,veg,70,,`;
+    const check = (await load(csv, true).expect(200)).body;
+    expect(check.rows.map((x: { photo: string | null }) => x.photo)).toEqual([a, b, null, null]);
+    expect(check.problems).toEqual([]);
+    expect(check.notes[0]).toMatch(/1 photo link is not used.*Wrong \(line 5\)/);
+    await load(csv).expect(200);
+    const link = async (name: string) => (await items()).find((i) => i.name.en === name)!.imageLink;
+    expect([await link('Plain'), await link('Sizes'), await link('Wrong')]).toEqual([a, b, null]);
+    expect((await load(csv)).body.counts).toMatchObject({ create: 0, update: 0, unchanged: 4 });
+    // A file without photos leaves them alone. A new link replaces the old one.
+    await load(`${top}Photos,Plain,veg,120,,`).expect(200);
+    expect(await link('Plain')).toBe(a);
+    expect((await load(`${top}Photos,Plain,veg,120,,${b}`)).body.counts.update).toBe(1);
+    expect(await link('Plain')).toBe(b);
+    const shown = (await http.get(`/api/v1/public/outlets/${o.slug}/menu`)).body as PublicMenu;
+    expect(shown.items.find((i) => i.name.en === 'Plain')!.photoUrl).toBe(b);
+  });
+  it('an uploaded photo stays in front of a link from a file', async () => {
+    const up = 'https://ik.imagekit.io/a/up.webp';
+    await load('category,name,diet,price\nPhotos,Front,veg,100').expect(200);
+    await Item.collection.updateOne({ 'name.en': 'Front' }, { $set: { imageUrl: up } });
+    const r = (
+      await load('category,name,diet,price,photo\nPhotos,Front,veg,100,https://pics.example/x.jpg').expect(
+        200,
+      )
+    ).body;
+    expect(r.rows[0].photo).toBe(up);
+    expect(r.notes[0]).toMatch(/1 dish has an uploaded photo/);
+  });
+  it('takes a file of more than 1 MB', async () => {
+    const link = `https://pics.example/${'p'.repeat(1500)}.jpg`;
+    const rows = Array.from({ length: 800 }, (_, i) => `Big,Dish ${i},veg,100,${link}`).join('\n');
+    const r = await load(`category,name,diet,price,image_url\n${rows}`, true).expect(200);
+    expect(r.body.counts.create).toBe(800);
   });
   it('63: egg is non-veg, for new files and for old records', async () => {
     await load(`${HEAD}Curries,Egg Curry,egg,150,,`).expect(200);
