@@ -6,7 +6,9 @@ import { useOutlet } from '../../lib/auth';
 import { useAction } from '../../lib/hooks';
 import { Btn, Confirm, Dialog, Field, IconBtn, Input } from '../../ui/kit';
 import { toast } from '../../ui/toast';
+import { LeaveGuard } from '../../ui/leave';
 import { PhotoPicker } from './PhotoPicker';
+import { isFoodType } from './price';
 
 interface Row {
   id?: string;
@@ -36,9 +38,11 @@ export function DishEditor({
     te: item?.name.te ?? '',
     den: item?.description.en ?? '',
     dte: item?.description.te ?? '',
-    categoryId: item?.categoryId ?? startIn ?? categories[0]!.id,
+    categoryId:
+      item?.categoryId ?? startIn ?? (categories.find((c) => !isFoodType(c.name.en)) ?? categories[0]!).id,
     diet: item?.diet ?? 'veg',
     imageUrl: item?.imageUrl ?? null,
+    imageLink: item?.imageLink ?? '',
     order: String(item?.displayOrder ?? 0),
     many: !!item?.choiceLabel,
     cen: item?.choiceLabel?.en ?? 'Portion',
@@ -52,9 +56,14 @@ export function DishEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [sending, setSending] = useState(false);
+  /** Waiting for a yes, because something in it costs nothing. */
+  const [free, setFree] = useState<ItemInput | null>(null);
+  const places = categories.filter((c) => !isFoodType(c.name.en) || c.id === item?.categoryId);
   const set = (change: Partial<typeof v>) => {
     setDirty(true);
-    setV({ ...v, ...change });
+    // A photo can finish uploading while other fields are typed in.
+    setV((now) => ({ ...now, ...change }));
   };
   const save = useAction(
     (body: ItemInput) =>
@@ -64,6 +73,10 @@ export function DishEditor({
       }),
     {
       refresh: ['menu'],
+      failed: () => {
+        setFree(null);
+        return false;
+      },
       done: (r) => {
         onClose();
         toast(item ? `${r.name.en} was saved` : `${r.name.en} was added to the menu`);
@@ -92,16 +105,21 @@ export function DishEditor({
       categoryId: v.categoryId,
       diet: v.diet,
       imageUrl: v.imageUrl,
+      imageLink: v.imageLink.trim() || null,
       displayOrder: Number(v.order) || 0,
       choiceLabel: v.many ? { en: v.cen, te: v.cte } : null,
       pricePaise: v.many ? null : price('pricePaise', v.price),
       options: v.many ? list('options', options) : [],
       addOns: list('addOns', addOns),
+      ...(item && { expectedVersion: item.version }),
     };
     const r = api.itemInput.safeParse(body);
     if (!r.success) for (const i of r.error.issues) bad[i.path.join('.')] ??= i.message;
     setErrors(bad);
-    if (r.success && !Object.keys(bad).length) return save.mutate(r.data);
+    if (r.success && !Object.keys(bad).length) {
+      const prices = r.data.choiceLabel ? r.data.options.map((o) => o.pricePaise) : [r.data.pricePaise];
+      return prices.includes(0) ? setFree(r.data) : save.mutate(r.data);
+    }
     requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog [aria-invalid=true]')?.focus());
   }
 
@@ -183,7 +201,15 @@ export function DishEditor({
     >
       <form onSubmit={submit} noValidate>
         <div className="d-body">
-          <PhotoPicker value={v.imageUrl} name={v.en || 'Dish'} onChange={(imageUrl) => set({ imageUrl })} />
+          <PhotoPicker
+            upload={v.imageUrl}
+            link={v.imageLink}
+            name={v.en || 'the dish'}
+            linkError={errors.imageLink}
+            onUpload={(imageUrl) => set({ imageUrl })}
+            onLink={(imageLink) => set({ imageLink })}
+            onBusy={setSending}
+          />
           <div className="two stack">
             <Input
               label="Dish name"
@@ -229,7 +255,7 @@ export function DishEditor({
             <Field label="Category">
               {(p) => (
                 <select {...p} value={v.categoryId} onChange={(e) => set({ categoryId: e.target.value })}>
-                  {categories.map((c) => (
+                  {(places.length ? places : categories).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name.en}
                     </option>
@@ -237,7 +263,7 @@ export function DishEditor({
                 </select>
               )}
             </Field>
-            <Field label="Food type">
+            <Field label="Food type" hint="Dishes with egg are non-vegetarian">
               {(p) => (
                 <select
                   {...p}
@@ -246,7 +272,6 @@ export function DishEditor({
                 >
                   <option value="veg">Vegetarian</option>
                   <option value="non_veg">Non-vegetarian</option>
-                  <option value="egg">Contains egg</option>
                 </select>
               )}
             </Field>
@@ -318,11 +343,26 @@ export function DishEditor({
         </div>
         <footer className="d-foot">
           <Btn onClick={close}>Cancel</Btn>
-          <Btn type="submit" look="primary" busy={save.isPending}>
-            Save dish
+          <Btn type="submit" look="primary" busy={save.isPending} disabled={sending}>
+            {sending ? 'Waiting for the photo' : 'Save dish'}
           </Btn>
         </footer>
       </form>
+      <LeaveGuard when={dirty} />
+      {free && (
+        <Confirm
+          title="Is this meant to be free?"
+          action="Yes, it is free"
+          busy={save.isPending}
+          onClose={() => setFree(null)}
+          onOk={() => save.mutate(free)}
+        >
+          <p>
+            {free.choiceLabel ? 'One of the choices costs ₹0.' : `The price of ${free.name.en} is ₹0.`} Guests
+            will not be charged for it.
+          </p>
+        </Confirm>
+      )}
       {leaving && (
         <Confirm
           title="Discard your changes?"

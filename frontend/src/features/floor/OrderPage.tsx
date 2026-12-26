@@ -13,7 +13,15 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, formatPaise, formatTime, type FloorTable, type Menu, type MenuItem } from '@ahvanam/shared';
+import {
+  MAX_LINES,
+  api,
+  formatPaise,
+  formatTime,
+  type FloorTable,
+  type Menu,
+  type MenuItem,
+} from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { ApiError, isOffline, messageOf, post } from '../../lib/api';
 import { useOutlet } from '../../lib/auth';
@@ -33,8 +41,8 @@ import {
   Skeleton,
 } from '../../ui/kit';
 import { toast } from '../../ui/toast';
-import { priceText } from '../menu/price';
-import { priceLine, useCart, type CartLine } from './cart';
+import { photoOf, priceText } from '../menu/price';
+import { dropCart, leftCart, priceLine, useCart, type CartLine } from './cart';
 import { printSlip } from './slip';
 
 export function OrderPage() {
@@ -58,19 +66,7 @@ export function OrderPage() {
       {failed ? (
         <Failed error={failed.error} retry={() => void failed.refetch()} busy={failed.isFetching} />
       ) : floor.data && !table ? (
-        <section className="card">
-          <Empty
-            icon={BowlFood}
-            title="That table is not in use"
-            action={
-              <Link className="btn ghost" to="/">
-                Go to tables
-              </Link>
-            }
-          >
-            It may have been taken out of service.
-          </Empty>
-        </section>
+        <NotInUse outletId={id} tableId={tableId} menu={menu.data} />
       ) : (
         <section className="rows">
           <Loading label="Loading the menu" />
@@ -81,12 +77,66 @@ export function OrderPage() {
   );
 }
 
+/** The table is gone, but an order that was never sent may still be on this device. */
+function NotInUse({
+  outletId,
+  tableId,
+  menu,
+}: {
+  outletId: string;
+  tableId: string;
+  menu: Menu | undefined;
+}) {
+  const [cart, setCart] = useState(() => leftCart(outletId, tableId));
+  return (
+    <section className="card">
+      <Empty
+        icon={BowlFood}
+        title="That table is not in use"
+        action={
+          <div className="acts" style={{ justifyContent: 'center' }}>
+            {!!cart?.lines.length && (
+              <Btn
+                look="danger"
+                icon={Trash}
+                onClick={() => {
+                  dropCart(outletId, tableId);
+                  setCart(null);
+                  toast('The unsent order was discarded');
+                }}
+              >
+                Discard the unsent order
+              </Btn>
+            )}
+            <Link className="btn ghost" to="/">
+              Go to tables
+            </Link>
+          </div>
+        }
+      >
+        It may have been taken out of service.
+        {!!cart?.lines.length && ' This order was never sent to the kitchen:'}
+      </Empty>
+      {!!cart?.lines.length && (
+        <ul className="left-cart">
+          {cart.lines.map((l, i) => (
+            <li key={i}>
+              {l.quantity} ×{' '}
+              {menu?.items.find((x) => x.id === l.itemId)?.name.en ?? 'A dish that was removed'}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpen: boolean }) {
-  const { id, path, name, timezone } = useOutlet();
+  const { id, path, name, timezone, me } = useOutlet();
   const live = useLive();
   const go = useNavigate();
   const queries = useQueryClient();
-  const cart = useCart(id, table.id, table.session?.id ?? null);
+  const cart = useCart(id, table.id, table.session?.id ?? null, me);
   const [q, setQ] = useState('');
   const [diet, setDiet] = useState<'all' | MenuItem['diet']>('all');
   const [choose, setChoose] = useState<MenuItem | null>(null);
@@ -153,6 +203,12 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
         );
       }
       cart.refused();
+      if (e instanceof ApiError && e.code === 'IDEMPOTENCY_KEY_REUSED') {
+        void queries.invalidateQueries({ queryKey: [id] });
+        return setError(
+          'This cart was already sent from another tab or window. Look at the table before you send more, and clear this cart.',
+        );
+      }
       if (e instanceof ApiError && e.code === 'PARTY_CHANGED')
         return setParty({
           sessionId: (e.details as { sessionId: string | null } | undefined)?.sessionId ?? null,
@@ -163,10 +219,18 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
       setError(messageOf(e));
     }
   }
+  const add = (l: CartLine) => {
+    if (cart.lines.length >= MAX_LINES && !cart.has(l))
+      return toast(
+        `An order can have up to ${MAX_LINES} different dishes. Send these first, then add the rest.`,
+        { bad: true },
+      );
+    cart.add(l);
+  };
   const tap = (i: MenuItem) =>
     i.choiceLabel || i.addOns.length
       ? setChoose(i)
-      : cart.add({ itemId: i.id, optionId: null, addOnIds: [], quantity: 1 });
+      : add({ itemId: i.id, optionId: null, addOnIds: [], quantity: 1 });
 
   const cartBody = (
     <>
@@ -175,8 +239,15 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
           <div className="note" style={{ margin: '12px 0' }}>
             <I of={ClockCounterClockwise} />
             <div>
-              <b>Unsent order from {formatTime(new Date(cart.savedAt), timezone)}.</b>{' '}
-              {cart.sending ? 'It may already have arrived.' : 'Is it still right?'}
+              <b>
+                Unsent order{cart.by && cart.by.id !== me.id && ` by ${cart.by.name}`} from{' '}
+                {formatTime(new Date(cart.savedAt), timezone)}.
+              </b>{' '}
+              {cart.sending
+                ? 'It may already have arrived.'
+                : cart.by && cart.by.id !== me.id
+                  ? 'If you send it, it will be under your name. Is it still right?'
+                  : 'Is it still right?'}
             </div>
             {!cart.sending && (
               <div className="acts" style={{ flex: 'none', minWidth: 0 }}>
@@ -318,7 +389,6 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
                 <option value="all">All food</option>
                 <option value="veg">Veg</option>
                 <option value="non_veg">Non-veg</option>
-                <option value="egg">Egg</option>
               </select>
             </div>
             <div className="pills jump" role="group" aria-label="Jump to a category">
@@ -343,10 +413,10 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
                   return (
                     <article className="card row-dish" key={i.id}>
                       <div className="thumb">
-                        <Photo url={i.imageUrl} name="" icon={BowlFood} />
+                        <Photo url={photoOf(i)} name="" icon={BowlFood} />
                       </div>
                       <div>
-                        <b>
+                        <b title={i.name.en}>
                           <Diet of={i.diet} />
                           {i.name.en}
                         </b>
@@ -422,7 +492,7 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
           item={choose}
           onClose={() => setChoose(null)}
           onAdd={(l) => {
-            cart.add(l);
+            add(l);
             setChoose(null);
           }}
         />

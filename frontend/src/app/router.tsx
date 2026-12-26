@@ -1,57 +1,31 @@
-import { Compass, LockKey } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
-import { Link, Outlet, createBrowserRouter, useRouteError } from 'react-router';
+import { Compass } from '@phosphor-icons/react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createBrowserRouter, useRouteError } from 'react-router';
 import type { Permission } from '@ahvanam/shared';
-import { AccountPage } from '../features/auth/AccountPage';
-import { LoginPage } from '../features/auth/LoginPage';
-import { FloorPage } from '../features/floor/FloorPage';
-import { OrderPage } from '../features/floor/OrderPage';
-import { AuthProvider, useOutlet } from '../lib/auth';
 import { Empty } from '../ui/kit';
-import { Page } from './Page';
-import { Shell } from './Shell';
+import { Splash } from './Splash';
 
-export function Allow({ to, children }: { to: Permission; children: ReactNode }) {
-  const { can, role } = useOutlet();
-  if (can(to)) return children;
-  return (
-    <Page title="No access" sub="This page is for other roles.">
-      <section className="card">
-        <Empty
-          icon={LockKey}
-          title="You cannot open this page"
-          action={
-            <Link className="btn ghost" to="/">
-              Go to tables
-            </Link>
-          }
-        >
-          Your role here is {role}. Ask an admin if you need more access.
-        </Empty>
-      </section>
-    </Page>
-  );
+/** After an update, a page that was left open asks for files that are gone. Loading it again fixes that. */
+const isOldVersion = (e: unknown) =>
+  e instanceof Error && /dynamically imported module|importing a module script|preload CSS/i.test(e.message);
+function mayReload(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem('ahv.reloaded'));
+    if (Date.now() - last < 60_000) return false; // once, so a real fault never turns into a loop
+    sessionStorage.setItem('ahv.reloaded', String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
 }
-const NotFound = () => (
-  <Page title="Page not found">
-    <section className="card">
-      <Empty
-        icon={Compass}
-        title="There is no page here"
-        action={
-          <Link className="btn ghost" to="/">
-            Go to tables
-          </Link>
-        }
-      >
-        The link may be old or mistyped.
-      </Empty>
-    </section>
-  </Page>
-);
 function Broken() {
   const error = useRouteError();
-  console.error(error);
+  const [reloading] = useState(() => isOldVersion(error) && mayReload());
+  useEffect(() => {
+    if (reloading) location.reload();
+    else console.error(error);
+  }, [reloading, error]);
+  if (reloading) return <Splash />;
   return (
     <div className="gate-main" style={{ flex: 1 }}>
       <section className="card">
@@ -70,8 +44,10 @@ function Broken() {
     </div>
   );
 }
+type Part = Exclude<keyof typeof import('./staff'), 'Allow'>;
+const staff = (part: Part) => async () => ({ Component: (await import('./staff'))[part] });
 const guarded = (to: Permission, load: () => Promise<() => ReactNode>) => async () => {
-  const Screen = await load();
+  const [Screen, { Allow }] = await Promise.all([load(), import('./staff')]);
   return {
     Component: () => (
       <Allow to={to}>
@@ -88,35 +64,23 @@ export const router = createBrowserRouter([
     lazy: async () => ({ Component: (await import('../features/public/PublicMenuPage')).PublicMenuPage }),
   },
   {
-    element: (
-      <AuthProvider>
-        <Outlet />
-      </AuthProvider>
-    ),
+    lazy: staff('Staff'),
     errorElement: <Broken />,
     children: [
-      { path: '/login', element: <LoginPage /> },
+      { path: '/login', lazy: staff('LoginPage') },
       {
-        element: <Shell />,
+        lazy: staff('Shell'),
         errorElement: <Broken />,
         children: [
           {
             path: '/',
-            element: (
-              <Allow to="floor.view">
-                <FloorPage />
-              </Allow>
-            ),
+            lazy: staff('Floor'),
           },
           {
             path: '/order/:tableId',
-            element: (
-              <Allow to="order.submit">
-                <OrderPage />
-              </Allow>
-            ),
+            lazy: staff('Order'),
           },
-          { path: '/account', element: <AccountPage /> },
+          { path: '/account', lazy: staff('AccountPage') },
           {
             path: '/day',
             lazy: guarded('day.manage', async () => (await import('../features/floor/DayPage')).DayPage),
@@ -160,7 +124,7 @@ export const router = createBrowserRouter([
               async () => (await import('../features/settings/SettingsPage')).SettingsPage,
             ),
           },
-          { path: '*', element: <NotFound /> },
+          { path: '*', lazy: staff('NotFound'), handle: 'unknown' },
         ],
       },
     ],

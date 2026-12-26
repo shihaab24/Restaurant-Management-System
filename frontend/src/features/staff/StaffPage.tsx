@@ -8,6 +8,7 @@ import {
   PaperPlaneTilt,
   PencilSimple,
   ShieldCheck,
+  Trash,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -57,13 +58,16 @@ export function StaffPage() {
   const [role, setRole] = useState<Role | 'all'>('all');
   const [status, setStatus] = useState<StaffMember['status'] | 'all'>('all');
   const [edit, setEdit] = useState<{ person?: StaffMember; role?: Role } | null>(null);
-  const [act, setAct] = useState<{ what: 'deactivate' | 'restore' | 'sign-out'; person: StaffMember } | null>(
-    null,
-  );
+  const [act, setAct] = useState<{
+    what: 'deactivate' | 'restore' | 'sign-out' | 'cancel-invite';
+    person: StaffMember;
+  } | null>(null);
   const { path } = useOutlet();
   const run = useAction(
-    ({ what, person }: { what: string; person: StaffMember }) =>
-      post(api.staffMember, `${path}/staff/${person.id}/${what}`),
+    async ({ what, person }: { what: string; person: StaffMember }) => {
+      const to = `${path}/staff/${person.id}/${what}`;
+      await (what === 'cancel-invite' ? post(api.ok, to) : post(api.staffMember, to));
+    },
     {
       refresh: ['staff'],
       done: (_r, { what, person }) => {
@@ -73,6 +77,7 @@ export function StaffPage() {
             deactivate: `${person.name} was deactivated and signed out`,
             restore: `${person.name} can sign in again`,
             'sign-out': `${person.name} was signed out everywhere`,
+            'cancel-invite': `The invite to ${person.email} was cancelled`,
             'resend-invite': `Invite sent again to ${person.email}`,
           }[what] ?? 'Saved',
         );
@@ -193,7 +198,7 @@ export function StaffPage() {
             />
           ))}
           {list.length === 0 && (
-            <Empty icon={Users} title="No staff match" action={<Btn onClick={clear}>Clear filters</Btn>}>
+            <Empty icon={Users} title="No staff match" action={<Btn onClick={clear}>Clear all filters</Btn>}>
               Clear the search or add a new team member.
             </Empty>
           )}
@@ -207,10 +212,18 @@ export function StaffPage() {
               deactivate: `Deactivate ${act.person.name}?`,
               restore: `Restore ${act.person.name}?`,
               'sign-out': `Sign ${act.person.name} out everywhere?`,
+              'cancel-invite': `Cancel the invite to ${act.person.name}?`,
             }[act.what]
           }
-          action={{ deactivate: 'Deactivate', restore: 'Restore', 'sign-out': 'Sign out' }[act.what]}
-          look={act.what === 'deactivate' ? 'danger' : 'primary'}
+          action={
+            {
+              deactivate: 'Deactivate',
+              restore: 'Restore',
+              'sign-out': 'Sign out',
+              'cancel-invite': 'Cancel the invite',
+            }[act.what]
+          }
+          look={act.what === 'deactivate' || act.what === 'cancel-invite' ? 'danger' : 'primary'}
           busy={run.isPending}
           onClose={() => setAct(null)}
           onOk={() => run.mutate(act)}
@@ -222,6 +235,8 @@ export function StaffPage() {
                   'They are signed out at once and cannot sign in again. Their name stays on past orders and bills. You can restore them later.',
                 restore: 'They can sign in again with their email, with the same role and outlets.',
                 'sign-out': 'They can sign back in with a new code. Use this if their phone is lost.',
+                'cancel-invite':
+                  'They leave this list and their link stops working. You can invite them again with the right address.',
               }[act.what]
             }
           </p>
@@ -240,7 +255,7 @@ function Person({
   p: StaffMember;
   busy: boolean;
   onEdit: () => void;
-  onAct: (what: 'deactivate' | 'restore' | 'sign-out' | 'resend-invite') => void;
+  onAct: (what: 'deactivate' | 'restore' | 'sign-out' | 'resend-invite' | 'cancel-invite') => void;
 }) {
   const { me } = useAuth();
   const names = me?.outlets.filter((o) => p.outletIds.includes(o.id)).map((o) => o.name) ?? [];
@@ -283,14 +298,24 @@ function Person({
           <Btn small icon={PaperPlaneTilt} disabled={busy} onClick={() => onAct('resend-invite')}>
             Send invite again
           </Btn>
-        ) : (
+        ) : p.signedIn ? (
           <Btn small icon={Devices} disabled={busy} onClick={() => onAct('sign-out')}>
             Sign out
           </Btn>
+        ) : (
+          <span className="muted">Not signed in now</span>
         )}
         <div className="acts">
           <IconBtn icon={PencilSimple} label={`Edit ${p.name}`} onClick={onEdit} />
-          {!p.isYou && p.status !== 'deactivated' && (
+          {!p.isYou && !p.joined && (
+            <IconBtn
+              icon={Trash}
+              label={`Cancel the invite to ${p.name}`}
+              className="del"
+              onClick={() => onAct('cancel-invite')}
+            />
+          )}
+          {!p.isYou && p.joined && p.status !== 'deactivated' && (
             <IconBtn
               icon={UserMinus}
               label={`Deactivate ${p.name}`}
@@ -321,8 +346,10 @@ function Editor({ person, role, onClose }: { person?: StaffMember; role?: Role; 
   // eslint-disable-next-line react-hooks/incompatible-library -- react-hook-form's watch is meant for this
   const chosen = f.watch('role');
   const save = useAction(
-    (v: { name: string; email: string; role: Role; outletIds: string[] }) => {
+    async (v: { name: string; email: string; role: Role; outletIds: string[] }) => {
       const outletIds = v.role === 'admin' ? [] : v.outletIds;
+      if (person && !person.joined && v.email !== person.email)
+        await post(api.staffMember, `${path}/staff/${person.id}/invite-email`, { email: v.email });
       return person
         ? call(api.staffMember, `${path}/staff/${person.id}`, {
             method: 'PATCH',
@@ -354,9 +381,10 @@ function Editor({ person, role, onClose }: { person?: StaffMember; role?: Role; 
             error={e.name?.message}
             {...f.register('name')}
           />
-          {!person && (
+          {(!person || !person.joined) && (
             <Input
               label="Email address"
+              hint={person ? 'Changing it sends a new invite. The old one stops working.' : undefined}
               type="email"
               autoComplete="off"
               error={e.email?.message}

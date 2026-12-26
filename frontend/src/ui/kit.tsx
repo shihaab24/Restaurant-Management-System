@@ -217,11 +217,14 @@ export const Stat = ({
 export const Empty = ({
   icon,
   title,
+  top,
   children,
   action,
 }: {
   icon: PhosphorIcon;
   title: string;
+  /** The only heading on its page. */
+  top?: boolean;
   children?: ReactNode;
   action?: ReactNode;
 }) => (
@@ -229,7 +232,7 @@ export const Empty = ({
     <span>
       <I of={icon} />
     </span>
-    <h2>{title}</h2>
+    {top ? <h1>{title}</h1> : <h2>{title}</h2>}
     {children && <p>{children}</p>}
     {action}
   </div>
@@ -286,8 +289,14 @@ export function Dialog({
   const down = useRef(false);
   useEffect(() => {
     const d = ref.current!;
+    const from = document.activeElement as HTMLElement | null;
     d.showModal();
-    return () => d.close();
+    return () => {
+      d.close();
+      // The window is already off the page here, so the browser does not go back by itself.
+      if (from?.isConnected && from !== document.body) from.focus();
+      else document.getElementById('view')?.focus({ preventScroll: true });
+    };
   }, []);
   return createPortal(
     <dialog
@@ -374,18 +383,28 @@ export function Confirm({
   );
 }
 
-const DIET = { veg: 'Vegetarian', non_veg: 'Non-vegetarian', egg: 'Contains egg' };
+const DIET = { veg: 'Vegetarian', non_veg: 'Non-vegetarian' };
 export const Diet = ({ of }: { of: MenuItem['diet'] }) => (
   <span className={`diet ${of}`} role="img" aria-label={DIET[of]} title={DIET[of]} />
 );
-export const Photo = ({ url, name, icon }: { url: string | null; name: string; icon: PhosphorIcon }) =>
-  url ? (
-    <img src={photoUrl(url)} alt={name} loading="lazy" decoding="async" />
+/** A photo that cannot be loaded gives way to the drawing, never to a broken picture. */
+export function Photo({ url, name, icon }: { url: string | null; name: string; icon: PhosphorIcon }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  return url && url !== broken ? (
+    <img
+      src={photoUrl(url)}
+      alt={name}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(url)}
+    />
   ) : (
     <span className="ph">
       <I of={icon} />
     </span>
   );
+}
 export function Kolam() {
   const petals = (n: number, r: number, w: number) =>
     Array.from({ length: n }, (_, i) => (

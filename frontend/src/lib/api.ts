@@ -24,6 +24,19 @@ export const messageOf = (e: unknown) =>
 let token: { value: string; until: number } | null = null;
 let onSignedOut = () => {};
 export const onSessionEnd = (f: () => void) => void (onSignedOut = f);
+let onRefused = () => {};
+/** Runs when the server says a role does not allow something, because the role may just have changed. */
+export const onNotAllowed = (f: () => void) => void (onRefused = f);
+
+/** How far this device's clock is from the server's. Small differences are only travel time. */
+let clockGap = 0;
+export const serverNow = () => Date.now() + clockGap;
+function readClock(res: Response) {
+  const at = Date.parse(res.headers.get('date') ?? '');
+  if (!at) return;
+  const gap = at - Date.now();
+  clockGap = Math.abs(gap) > 20_000 ? gap : 0;
+}
 export function setToken(t: { accessToken: string; expiresInSeconds: number } | null) {
   token = t && { value: t.accessToken, until: Date.now() + (t.expiresInSeconds - 30) * 1000 };
 }
@@ -33,21 +46,29 @@ interface Options {
   body?: unknown;
   key?: string;
   auth?: boolean;
+  /** For work that takes the server longer than usual, such as a large menu file. */
+  waitMs?: number;
 }
 async function send(path: string, o: Options): Promise<Response> {
   const headers: Record<string, string> = {};
   if (o.body !== undefined && !(o.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (o.key) headers['Idempotency-Key'] = o.key;
   if (o.auth !== false && token) headers.Authorization = `Bearer ${token.value}`;
+  const wait = o.waitMs ?? (o.body instanceof FormData ? 60_000 : 20_000);
   try {
-    return await fetch(`${BASE}/api/v1${path}`, {
+    const res = await fetch(`${BASE}/api/v1${path}`, {
       method: o.method ?? 'GET',
       headers,
       credentials: 'include',
       body: o.body instanceof FormData ? o.body : o.body === undefined ? undefined : JSON.stringify(o.body),
-      signal: AbortSignal.timeout(o.body instanceof FormData ? 60_000 : 20_000),
+      signal: AbortSignal.timeout(wait),
     });
-  } catch {
+    readClock(res);
+    return res;
+  } catch (e) {
+    // The internet can be fine while the server is slow. Saying "no connection" then sends people the wrong way.
+    if (e instanceof DOMException && e.name === 'TimeoutError')
+      throw new ApiError(0, 'SLOW', 'The server is taking too long to answer. Please try again in a moment.');
     throw new ApiError(0, 'OFFLINE', 'No connection. Check the internet and try again.');
   }
 }
@@ -98,6 +119,7 @@ export async function call<S extends z.ZodType>(
       setToken(null);
       onSignedOut();
     }
+    if (e instanceof ApiError && e.status === 403) onRefused();
     throw e;
   }
 }

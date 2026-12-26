@@ -1,19 +1,19 @@
 import {
   CheckCircle,
   FileText,
-  MagnifyingGlass,
-  MinusCircle,
   Printer,
   ProhibitInset,
   ReceiptX,
   Receipt as Paper,
   SlidersHorizontal,
+  X,
 } from '@phosphor-icons/react';
-import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   addDays,
   api,
+  businessDate,
   formatBusinessDate,
   formatDateTime,
   formatPaise,
@@ -22,7 +22,8 @@ import {
 } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { useOutlet } from '../../lib/auth';
-import { useDebounced, useOutletQuery } from '../../lib/hooks';
+import { useDebounced, useFloor, useOutletQuery } from '../../lib/hooks';
+import { SuggestBox } from '../../ui/suggest';
 import { Badge, Btn, Empty, Failed, I, Input, Loading, Skeleton, Stat } from '../../ui/kit';
 import { Totals } from '../floor/BillReview';
 import { BillDialog, useBill, usePrintBill } from './BillDialog';
@@ -33,46 +34,119 @@ const ACTIONS = {
   correct: 'a corrected bill was issued',
   void_only: 'no sale',
 };
+interface Filters {
+  q: string;
+  /** One table, exactly. The link in a table's window sets it. */
+  table: string;
+  dates: string;
+  from: string;
+  to: string;
+  status: 'all' | 'issued' | 'void';
+  min: string;
+  max: string;
+}
+const NO_FILTERS: Filters = {
+  q: '',
+  table: '',
+  dates: 'all',
+  from: '',
+  to: '',
+  status: 'all',
+  min: '',
+  max: '',
+};
+/** Reads the page address. Anything that cannot be understood is left out. */
+export function readFilters(p: URLSearchParams): Filters {
+  const day = (k: string) => (businessDate.safeParse(p.get(k)).success ? p.get(k)! : '');
+  const [from, to] = [day('from'), day('to')];
+  const status = p.get('status');
+  const dates = p.get('dates') ?? '';
+  return {
+    q: p.get('q')?.slice(0, 60) ?? '',
+    table: p.get('table')?.slice(0, 12) ?? '',
+    dates: from || to ? 'custom' : ['today', '7d', '30d'].includes(dates) ? dates : 'all',
+    from,
+    to,
+    status: status === 'issued' || status === 'void' ? status : 'all',
+    min: p.get('min') ?? '',
+    max: p.get('max') ?? '',
+  };
+}
+export function writeFilters(f: Filters): URLSearchParams {
+  const p = new URLSearchParams();
+  const put = (k: string, v: string) => v && p.set(k, v);
+  put('q', f.q.trim());
+  put('table', f.table);
+  if (f.dates === 'custom') {
+    put('from', f.from);
+    put('to', f.to);
+  } else if (f.dates !== 'all') p.set('dates', f.dates);
+  if (f.status !== 'all') p.set('status', f.status);
+  put('min', f.min.trim());
+  put('max', f.max.trim());
+  return p;
+}
 /** Wide screens show the details beside the list. Narrower ones open the bill itself. */
 const wide = () => window.matchMedia('(min-width: 1241px)').matches;
 
 export function HistoryPage() {
   const { timezone } = useOutlet();
   const [params, setParams] = useSearchParams();
+  const at = useLocation();
   const today = localDate(new Date(), timezone);
-  const [text, setText] = useState(params.get('q') ?? '');
-  const [dates, setDates] = useState(params.get('from') ? 'custom' : 'all');
-  const [from, setFrom] = useState(params.get('from') ?? addDays(today, -6));
-  const [to, setTo] = useState(params.get('to') ?? today);
-  const [status, setStatus] = useState<'all' | 'issued' | 'void'>('all');
-  const [more, setMore] = useState(false);
-  const [min, setMin] = useState('');
-  const [max, setMax] = useState('');
+  /** The filters live in the page address, so a refresh, Back and a shared link all keep them. */
+  const floor = useFloor();
+  const [f, setF] = useState(() => readFilters(params));
+  const change = (x: Partial<Filters>) => setF({ ...f, ...x });
+  const [more, setMore] = useState(!!(f.min || f.max));
   const [pages, setPages] = useState<string[]>([]);
   const [shown, setShown] = useState<string | null>(null);
   const picked = params.get('bill');
 
+  const inAddress = writeFilters(readFilters(params)).toString();
+  const [last, setLast] = useState(inAddress);
+  if (last !== inAddress) {
+    setLast(inAddress);
+    // A link or Back brought new filters. What this page wrote itself is already on the screen.
+    if (!(at.state as { own?: boolean } | null)?.own) setF(readFilters(params));
+  }
+  const text = useDebounced(f.q);
+  const settled = writeFilters({ ...f, q: text }).toString();
+  useEffect(() => {
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(settled);
+        const bill = now.get('bill');
+        if (bill) next.set('bill', bill);
+        return next;
+      },
+      { replace: true, state: { own: true } },
+    );
+    // Only a change of the filters may rewrite the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
+
+  const wrongWay = f.dates === 'custom' && !!f.from && !!f.to && f.from > f.to;
   const range =
-    dates === 'today'
+    f.dates === 'today'
       ? [today, today]
-      : dates === '7d'
+      : f.dates === '7d'
         ? [addDays(today, -6), today]
-        : dates === '30d'
+        : f.dates === '30d'
           ? [addDays(today, -29), today]
-          : dates === 'custom'
-            ? [from, to]
+          : f.dates === 'custom' && !wrongWay
+            ? [f.from, f.to]
             : ['', ''];
   const filter = new URLSearchParams();
   const put = (k: string, v: string | number | null | undefined) =>
     v !== null && v !== undefined && v !== '' && filter.set(k, String(v));
-  put('q', text.trim());
+  put('q', f.q.trim());
+  put('table', f.table);
   put('from', range[0]);
   put('to', range[1]);
-  put('status', status === 'all' ? null : status);
-  if (more) {
-    put('minPaise', parseRupees(min));
-    put('maxPaise', parseRupees(max));
-  }
+  put('status', f.status === 'all' ? null : f.status);
+  put('minPaise', parseRupees(f.min));
+  put('maxPaise', parseRupees(f.max));
   const base = useDebounced(filter.toString());
   const cursor = pages.at(-1);
   const search = new URLSearchParams(base);
@@ -83,29 +157,57 @@ export function HistoryPage() {
     setWas(base);
     setPages([]);
   }
-  const bills = q.data?.bills ?? [];
+  const bills = wrongWay ? [] : (q.data?.bills ?? []);
   const selected = picked ?? bills[0]?.id ?? null;
   const pick = (id: string) => {
-    setParams({ bill: id }, { replace: true });
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        next.set('bill', id);
+        return next;
+      },
+      { replace: true, state: { own: true } },
+    );
     if (!wide()) setShown(id);
   };
+  const filtered = writeFilters(f).size > 0;
   const clear = () => {
-    setText('');
-    setDates('all');
-    setStatus('all');
-    setMin('');
-    setMax('');
+    setF(NO_FILTERS);
+    setMore(false);
   };
+  const status = f.status;
+  const setStatus = (status: Filters['status']) => change({ status });
+  const word = f.q.trim().toLowerCase();
+  const suggestions = [
+    ...(floor.data?.tables ?? [])
+      .filter((t) => t.label.toLowerCase().includes(word))
+      .slice(0, 4)
+      .map((t) => ({
+        id: t.id,
+        label: `Table ${t.label}`,
+        note: 'Only its bills',
+        pick: () => change({ q: '', table: t.label }),
+      })),
+    ...(settled.includes('q=') ? bills : [])
+      .filter((b) => b.invoiceNumber.toLowerCase().includes(word))
+      .slice(0, 4)
+      .map((b) => ({
+        id: b.id,
+        label: b.invoiceNumber,
+        note: `${b.tables.join('+')} · ${formatPaise(b.totalPaise)}`,
+        pick: () => pick(b.id),
+      })),
+  ];
   const c = q.data?.counts;
   return (
     <Page title="Order History" sub="Find any bill, see what was ordered, print it again or void it.">
-      <section className="stats" aria-label="Bills in this search">
+      <section className="stats three" aria-label="Bills in this search">
         <Stat
           label="All Bills"
           value={c?.all}
           icon={Paper}
           tone="oat"
-          on={false}
+          on={status === 'all'}
           onClick={() => setStatus('all')}
         />
         <Stat
@@ -114,7 +216,7 @@ export function HistoryPage() {
           icon={CheckCircle}
           tone="available"
           on={status === 'issued'}
-          onClick={() => setStatus(status === 'issued' ? 'all' : 'issued')}
+          onClick={() => setStatus('issued')}
         />
         <Stat
           label="Void"
@@ -122,30 +224,28 @@ export function HistoryPage() {
           icon={ProhibitInset}
           tone="occupied"
           on={status === 'void'}
-          onClick={() => setStatus(status === 'void' ? 'all' : 'void')}
+          onClick={() => setStatus('void')}
         />
-        <div className="card stat">
-          <span>
-            <span className="label">With Cancelled Items</span>
-            <strong className="num t-reserved">{c?.withCancelled.toLocaleString('en-IN') ?? '–'}</strong>
-          </span>
-          <span className="chip reserved">
-            <I of={MinusCircle} />
-          </span>
-        </div>
       </section>
       <section className="card filters">
-        <label className="search">
-          <I of={MagnifyingGlass} />
-          <input
-            type="search"
-            placeholder="Bill number, order token, table or staff name"
-            aria-label="Search bills"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </label>
-        <select aria-label="Dates" value={dates} onChange={(e) => setDates(e.target.value)}>
+        <SuggestBox
+          label="Search bills"
+          placeholder="Bill number, order token, table or staff name"
+          value={f.q}
+          onChange={(q) => change({ q })}
+          suggestions={suggestions}
+        />
+        <select
+          aria-label="Dates"
+          value={f.dates}
+          onChange={(e) =>
+            change(
+              e.target.value === 'custom'
+                ? { dates: 'custom', from: addDays(today, -6), to: today }
+                : { dates: e.target.value, from: '', to: '' },
+            )
+          }
+        >
           <option value="all">All dates</option>
           <option value="today">Today</option>
           <option value="7d">Last 7 days</option>
@@ -164,21 +264,39 @@ export function HistoryPage() {
         <Btn icon={SlidersHorizontal} aria-pressed={more} onClick={() => setMore(!more)}>
           Amount
         </Btn>
-        {(dates === 'custom' || more) && (
+        {filtered && (
+          <Btn look="quiet" icon={X} onClick={clear}>
+            Clear all filters
+          </Btn>
+        )}
+        {f.table && (
+          <p className="tag" style={{ flexBasis: '100%', justifySelf: 'start' }}>
+            Only bills of table {f.table}
+            <button
+              type="button"
+              className="x"
+              aria-label="Show every table"
+              onClick={() => change({ table: '' })}
+            >
+              <I of={X} />
+            </button>
+          </p>
+        )}
+        {(f.dates === 'custom' || more) && (
           <div
             className="two"
             style={{ flexBasis: '100%', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}
           >
-            {dates === 'custom' && (
+            {f.dates === 'custom' && (
               <>
                 <Input
                   label="From"
                   type="date"
-                  max={to}
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
+                  value={f.from}
+                  onChange={(e) => change({ from: e.target.value })}
+                  error={wrongWay ? 'The From date is after the To date' : undefined}
                 />
-                <Input label="To" type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} />
+                <Input label="To" type="date" value={f.to} onChange={(e) => change({ to: e.target.value })} />
               </>
             )}
             {more && (
@@ -187,17 +305,17 @@ export function HistoryPage() {
                   label="At least (₹)"
                   className="mono"
                   inputMode="decimal"
-                  value={min}
-                  onChange={(e) => setMin(e.target.value)}
-                  error={min && parseRupees(min) === null ? 'Enter an amount' : undefined}
+                  value={f.min}
+                  onChange={(e) => change({ min: e.target.value })}
+                  error={f.min && parseRupees(f.min) === null ? 'Enter an amount' : undefined}
                 />
                 <Input
                   label="At most (₹)"
                   className="mono"
                   inputMode="decimal"
-                  value={max}
-                  onChange={(e) => setMax(e.target.value)}
-                  error={max && parseRupees(max) === null ? 'Enter an amount' : undefined}
+                  value={f.max}
+                  onChange={(e) => change({ max: e.target.value })}
+                  error={f.max && parseRupees(f.max) === null ? 'Enter an amount' : undefined}
                 />
               </>
             )}
@@ -273,12 +391,14 @@ export function HistoryPage() {
             ) : (
               <Empty
                 icon={ReceiptX}
-                title={base ? 'No bills match' : 'No bills yet'}
-                action={base ? <Btn onClick={clear}>Clear filters</Btn> : undefined}
+                title={wrongWay ? 'Check the dates' : base ? 'No bills match' : 'No bills yet'}
+                action={filtered ? <Btn onClick={clear}>Clear all filters</Btn> : undefined}
               >
-                {base
-                  ? 'Try other dates or another search.'
-                  : 'Bills appear here as soon as they are issued.'}
+                {wrongWay
+                  ? 'The From date is after the To date. Swap them to see bills.'
+                  : base
+                    ? 'Try other dates or another search.'
+                    : 'Bills appear here as soon as they are issued.'}
               </Empty>
             )}
             {bills.length > 0 && (

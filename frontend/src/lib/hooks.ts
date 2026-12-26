@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { api } from '@ahvanam/shared';
-import { call, messageOf } from './api';
+import { call, messageOf, serverNow } from './api';
 import { useOutlet } from './auth';
 import { toast } from '../ui/toast';
 
@@ -28,7 +28,7 @@ export const useOutletDetails = () => useOutletQuery(api.outlet, ['outlet'], '')
 /** Runs an action, then refreshes what it touched. Success is shown only after the server says so. */
 export function useAction<A, R>(
   run: (a: A) => Promise<R>,
-  options: { refresh?: string[]; done?: (r: R, a: A) => void; failed?: (e: unknown) => boolean } = {},
+  options: { refresh?: string[]; done?: (r: R, a: A) => void; failed?: (e: unknown, a: A) => boolean } = {},
 ) {
   const queries = useQueryClient();
   const { id } = useOutlet();
@@ -38,16 +38,16 @@ export function useAction<A, R>(
       for (const name of options.refresh ?? []) void queries.invalidateQueries({ queryKey: [id, name] });
       options.done?.(r, a);
     },
-    onError: (e) => {
-      if (!options.failed?.(e)) toast(messageOf(e), { bad: true });
+    onError: (e, a) => {
+      if (!options.failed?.(e, a)) toast(messageOf(e), { bad: true });
     },
   });
 }
-/** The current time, updated twice a minute, for "how long" labels. */
+/** The server's time, updated twice a minute, for "how long" labels. A wrong phone clock changes nothing. */
 export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(serverNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const t = setInterval(() => setNow(serverNow()), 30_000);
     return () => clearInterval(t);
   }, []);
   return now;

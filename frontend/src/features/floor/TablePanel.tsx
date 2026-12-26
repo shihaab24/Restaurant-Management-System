@@ -8,6 +8,7 @@ import {
   Plus,
   Printer,
   Receipt,
+  Trash,
   XCircle,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -54,6 +55,7 @@ type Ask =
   | 'release'
   | 'edit'
   | 'inactive'
+  | 'remove'
   | { unmerge: { id: string; label: string } }
   | { cancel: { ticket: Ticket; line: Line } };
 
@@ -92,6 +94,14 @@ export function TablePanel({
       done(
         `${t.label} is ${r.status === 'active' ? 'available' : r.status === 'inactive' ? 'inactive' : 'out of service'}`,
       )(),
+  });
+  const remove = useAction(() => post(api.ok, `${path}/tables/${t.id}/remove`), {
+    refresh,
+    failed,
+    done: () => {
+      toast(`${t.label} was removed`);
+      onClose();
+    },
   });
   const ungroup = useAction((id: string) => post(api.ok, `${path}/tables/${id}/ungroup`), {
     refresh,
@@ -161,6 +171,12 @@ export function TablePanel({
             <Btn icon={PencilSimple} onClick={() => setAsk('edit')}>
               Edit
             </Btn>
+            <IconBtn
+              icon={Trash}
+              label={`Remove ${t.label}`}
+              className="del"
+              onClick={() => setAsk('remove')}
+            />
           </div>
         )}
         {t.group && (
@@ -200,7 +216,7 @@ export function TablePanel({
               >
                 {can('order.submit')
                   ? 'The table becomes occupied when the first order is sent.'
-                  : 'A waiter sends the first order.'}
+                  : 'The first order seats the party.'}
               </Empty>
             ) : (
               <Empty icon={CalendarX} title="The day is not open">
@@ -258,7 +274,7 @@ export function TablePanel({
           </>
         )}
         {can('history.view') && (
-          <Link className="link" to={`/orders?q=${encodeURIComponent(t.label)}`}>
+          <Link className="link" to={`/orders?table=${encodeURIComponent(t.label)}`}>
             Past bills for {t.label}
             <I of={ArrowRight} />
           </Link>
@@ -300,6 +316,21 @@ export function TablePanel({
           <p>
             Waiters and cashiers stop seeing it. Its past orders and bills stay, and you can make it available
             again at any time.
+          </p>
+        </Confirm>
+      )}
+      {ask === 'remove' && (
+        <Confirm
+          title={`Remove ${t.label}?`}
+          action="Remove table"
+          look="danger"
+          busy={remove.isPending}
+          onClose={() => setAsk(null)}
+          onOk={() => remove.mutate(undefined)}
+        >
+          <p>
+            {t.label} disappears from every screen and cannot be brought back. Its past orders and bills stay
+            in Order History. If the table may return, make it inactive instead.
           </p>
         </Confirm>
       )}

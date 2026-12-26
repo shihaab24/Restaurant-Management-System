@@ -386,7 +386,7 @@ function Charts({ r, period, today, linked }: { r: Report; period: Period; today
       >
         <div className="hbars">
           {top.map((i) => (
-            <div className="hbar" key={i.name} title={`${i.name}: ${plural(i.quantity, 'plate')}`}>
+            <div className="hbar" key={i.id} title={`${i.name}: ${plural(i.quantity, 'plate')}`}>
               <span className="hname" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {i.name}
               </span>

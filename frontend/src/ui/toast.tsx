@@ -6,6 +6,8 @@ interface Toast {
   text: string;
   bad?: boolean;
   action?: { label: string; run: () => void };
+  /** For a question, which needs time to answer. */
+  slow?: boolean;
 }
 let show: (t: Toast | null) => void = () => {};
 let n = 0;
@@ -25,7 +27,7 @@ export function Toasts() {
     if (!t || !el?.showPopover) return;
     if (el.matches(':popover-open')) el.hidePopover();
     el.showPopover();
-    const timer = setTimeout(() => setT(null), t.action || t.bad ? 7000 : 3500);
+    const timer = setTimeout(() => setT(null), t.slow ? 20_000 : t.action || t.bad ? 7000 : 3500);
     return () => {
       clearTimeout(timer);
       if (el.matches(':popover-open')) el.hidePopover();

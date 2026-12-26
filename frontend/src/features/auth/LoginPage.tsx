@@ -1,12 +1,14 @@
 import { ArrowLeft, EnvelopeSimple, ForkKnife } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { api } from '@ahvanam/shared';
+import { api, formatWait } from '@ahvanam/shared';
 import { ApiError, call, messageOf } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Btn, I, Input, Kolam } from '../../ui/kit';
 
 const post = { method: 'POST', auth: false } as const;
+
+const inSeconds = (s: number) => Date.now() + s * 1000;
 
 export function LoginPage() {
   const { status, signedIn, ended, retry } = useAuth();
@@ -16,6 +18,8 @@ export function LoginPage() {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  /** The restaurant's email service is failing for everyone. It says nothing about this address. */
+  const [trouble, setTrouble] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resendAt, setResendAt] = useState(0);
   const [left, setLeft] = useState(0);
@@ -44,16 +48,30 @@ export function LoginPage() {
     setNote('');
     try {
       const r = await call(api.otpRequested, '/auth/otp/request', { ...post, body: ok.data });
-      setResendAt(Date.now() + r.resendInSeconds * 1000);
+      setResendAt(inSeconds(r.resendInSeconds));
       setCode('');
       setStep('code');
       if (again) setNote('A new code is on its way. Older codes no longer work.');
+      // Emails are sent after the answer. A little later the server knows whether any get through.
+      setTimeout(() => void checkEmail(), 8000);
+      if (!r.emailWorking) setTrouble(true);
       codeRef.current?.focus();
     } catch (e) {
-      setError(messageOf(e));
+      const wait =
+        (e instanceof ApiError && (e.details as { resendInSeconds?: number })?.resendInSeconds) || 0;
+      if (e instanceof ApiError && e.code === 'OTP_LIMIT') {
+        // A code that was sent before may still work, so the box to type it in must stay in reach.
+        setResendAt(inSeconds(wait));
+        setStep('code');
+        setNote(`${e.message}. If you already have a code, type it here.`);
+      } else setError(messageOf(e));
     } finally {
       setBusy(false);
     }
+  }
+  async function checkEmail() {
+    const r = await call(api.emailStatus, '/auth/email-status', { auth: false }).catch(() => null);
+    if (r) setTrouble(!r.emailWorking);
   }
   async function verify(value: string) {
     if (!/^\d{6}$/.test(value)) return setError('Enter the 6 numbers from the email');
@@ -96,7 +114,8 @@ export function LoginPage() {
           {ended && step === 'email' && (
             <div className="note" role="status">
               <div>
-                You were signed out. Sign in again to carry on. Unsent orders are still saved on this device.
+                You were signed out, or an admin ended your access. Sign in again to carry on. Unsent orders
+                are still saved on this device.
               </div>
             </div>
           )}
@@ -158,6 +177,14 @@ export function LoginPage() {
                     if (v.length === 6 && !busy) void verify(v);
                   }}
                 />
+                {trouble && (
+                  <div className="note bad" role="alert">
+                    <div>
+                      <b>Emails are not going out right now.</b> The code may not arrive. Try again in a few
+                      minutes, or tell your admin.
+                    </div>
+                  </div>
+                )}
                 {note && (
                   <p className="muted" role="status">
                     {note}
@@ -178,7 +205,11 @@ export function LoginPage() {
                     Change email
                   </Btn>
                   <Btn look="quiet" disabled={left > 0 || busy} onClick={() => void send(true)}>
-                    {left > 0 ? `Send again in ${left}s` : 'Send a new code'}
+                    {left > 90
+                      ? `Send again in ${formatWait(left)}`
+                      : left > 0
+                        ? `Send again in ${left}s`
+                        : 'Send a new code'}
                   </Btn>
                 </div>
               </form>

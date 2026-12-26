@@ -1,15 +1,23 @@
 import { CalendarBlank } from '@phosphor-icons/react';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { api, formatBusinessDate, formatDateTime } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { useOutlet } from '../../lib/auth';
-import { plural, useFloor, useOutletQuery } from '../../lib/hooks';
-import { Badge, Empty, Failed, Loading, Skeleton } from '../../ui/kit';
+import { call } from '../../lib/api';
+import { plural, useFloor } from '../../lib/hooks';
+import { Badge, Btn, Empty, Failed, Loading, Skeleton } from '../../ui/kit';
 import { DayButton } from './DayActions';
 
 export function DayPage() {
-  const { can, timezone } = useOutlet();
+  const { can, timezone, id, path } = useOutlet();
   const floor = useFloor();
-  const list = useOutletQuery(api.dayList, ['days'], '/days');
+  const list = useInfiniteQuery({
+    queryKey: [id, 'days'],
+    queryFn: ({ pageParam }) => call(api.dayList, `${path}/days${pageParam ? `?before=${pageParam}` : ''}`),
+    initialPageParam: '',
+    getNextPageParam: (last) => (last.older ? last.days.at(-1)?.date : undefined),
+  });
+  const days = list.data?.pages.flatMap((p) => p.days) ?? [];
   const failed = floor.isError && !floor.data ? floor : list.isError && !list.data ? list : null;
   const day = floor.data?.day;
   const seated = floor.data?.tables.filter((t) => t.session).length ?? 0;
@@ -45,10 +53,13 @@ export function DayPage() {
                   : 'Not opened yet. Waiters cannot send orders until it is.'}
             </p>
             {day.current?.overdue && (
-              <p>This day was left open. Finish its tables and close it, then open today.</p>
+              <p>
+                This day was not closed. Guests who are already seated can still be served and billed.{' '}
+                {seated ? 'Bill or release their tables, then close the day.' : 'It can be closed now.'}
+              </p>
             )}
             <div className="acts">
-              {day.current && <DayButton what="close" day={day} />}
+              {day.current && <DayButton what={day.current.overdue ? 'next' : 'close'} day={day} />}
               {!day.current && day.latest?.date !== day.today && <DayButton what="open" day={day} />}
               {!day.current && day.latest && can('day.reopen') && <DayButton what="reopen" day={day} />}
             </div>
@@ -57,7 +68,7 @@ export function DayPage() {
             )}
           </section>
           <section className="card ledger" aria-label="Past days" style={{ overflowX: 'auto' }} tabIndex={0}>
-            {list.data.days.length ? (
+            {days.length ? (
               <table>
                 <thead>
                   <tr>
@@ -68,7 +79,7 @@ export function DayPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.data.days.map((d) => (
+                  {days.map((d) => (
                     <tr key={d.id} style={{ cursor: 'default' }}>
                       <td>
                         <b>
@@ -115,6 +126,15 @@ export function DayPage() {
               </Empty>
             )}
           </section>
+          {list.hasNextPage && (
+            <Btn
+              style={{ justifySelf: 'center' }}
+              busy={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}
+            >
+              Show older days
+            </Btn>
+          )}
         </>
       )}
     </Page>

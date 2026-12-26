@@ -2,6 +2,7 @@ import {
   CalendarCheck,
   ChartLineUp,
   ChefHat,
+  Compass,
   ForkKnife,
   GearSix,
   Scroll,
@@ -13,7 +14,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, NavLink, Outlet, useLocation, useMatches } from 'react-router';
 import { formatBusinessDate, type Permission } from '@ahvanam/shared';
 import { useAuth, useOutlet } from '../lib/auth';
 import { useFloor, useOutletDetails } from '../lib/hooks';
@@ -22,6 +23,7 @@ import { photoUrl } from '../lib/api';
 import { Btn, Empty, I, IconBtn, Kolam, Loading } from '../ui/kit';
 import { ShellControls } from './Page';
 import { Search } from './Search';
+import { Splash } from './Splash';
 
 const LINKS: { to: string; label: string; icon: Icon; needs: Permission }[] = [
   { to: '/', label: 'Home', icon: SquaresFour, needs: 'floor.view' },
@@ -35,6 +37,7 @@ const LINKS: { to: string; label: string; icon: Icon; needs: Permission }[] = [
 export function Shell() {
   const { status, me, outlet, retry, signOut } = useAuth();
   const at = useLocation();
+  const unknown = useMatches().at(-1)?.handle === 'unknown';
   if (status === 'loading') return <Splash />;
   if (status === 'offline')
     return (
@@ -49,10 +52,32 @@ export function Shell() {
               </Btn>
             }
           >
-            Ahvanam could not reach the server. Unsent orders are still saved on this device.
+            Ahvanam could not reach the server. It keeps trying by itself. Unsent orders are still saved on
+            this device.
           </Empty>
         </div>
       </div>
+    );
+  // A guest who mistypes the menu link should not land on the staff sign-in page.
+  if (status === 'out' && unknown)
+    return (
+      <main className="gate-main" style={{ flex: 1 }}>
+        <title>Page not found · Ahvanam</title>
+        <div className="card">
+          <Empty
+            icon={Compass}
+            title="Page not found"
+            top
+            action={
+              <Link className="btn quiet" to="/login">
+                Staff sign in
+              </Link>
+            }
+          >
+            There is no page at this address. For the menu, scan the code on your table again.
+          </Empty>
+        </div>
+      </main>
     );
   if (status === 'out' || !me)
     return <Navigate to="/login" replace state={{ from: at.pathname + at.search }} />;
@@ -76,13 +101,6 @@ export function Shell() {
     </LiveProvider>
   );
 }
-const Splash = () => (
-  <div className="gate-main" style={{ flex: 1 }} role="status">
-    <span className="spin" style={{ width: 28, height: 28 }} />
-    <span className="sr">Loading Ahvanam</span>
-  </div>
-);
-
 function Frame() {
   const { can, organizationName, name } = useOutlet();
   const [nav, setNav] = useState(false);
@@ -219,9 +237,8 @@ function Service() {
   return can('day.manage') ? (
     <Link
       className="service"
-      style={{ height: 'auto', display: 'grid', alignItems: 'stretch', fontWeight: 400 }}
+      style={{ height: 'auto', display: 'grid', alignItems: 'stretch', fontWeight: 400, padding: 14 }}
       to="/day"
-      aria-label="Business day"
     >
       {body}
     </Link>
