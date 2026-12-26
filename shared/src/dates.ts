@@ -97,3 +97,10 @@ export function formatElapsed(ms: number): string {
   if (m < 1) return 'Just now';
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
+/** A wait in words: "40 seconds", "12 minutes", "3 hours". Rounded up, so it is never too early. */
+export function formatWait(seconds: number): string {
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (seconds < 60) return say(Math.ceil(seconds), 'second');
+  if (seconds < 3600) return say(Math.ceil(seconds / 60), 'minute');
+  return say(Math.ceil(seconds / 3600), 'hour');
+}

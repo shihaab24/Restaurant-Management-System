@@ -52,3 +52,8 @@ r.outlet(
     return { ok: true as const };
   },
 );
+r.outlet(
+  'table.manage',
+  { method: 'post', path: '/:id/remove', summary: 'Remove an empty table', response: api.ok },
+  (c) => tableService.remove(c.staff, c.params.id!),
+);

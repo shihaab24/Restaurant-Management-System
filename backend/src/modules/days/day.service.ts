@@ -1,12 +1,15 @@
 import type { z } from 'zod';
-import { localDate, type Day, type api } from '@ahvanam/shared';
+import { can, localDate, type Day, type api } from '@ahvanam/shared';
 import { now } from '../../common/clock.js';
+import { logger } from '../../common/logger.js';
 import { inTransaction, oid, type Tenant, type Tx } from '../../common/db.js';
+import { env } from '../../config/env.js';
 import { conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
 import { audit } from '../audit/audit.js';
 import { memberships, users } from '../auth/auth.repository.js';
 import { notify } from '../notifications/notifications.js';
+import { outlets } from '../outlets/outlet.repository.js';
 import { outletService } from '../outlets/outlet.service.js';
 import { reportFigures } from '../reports/report.repository.js';
 import { sessions } from '../sessions/session.models.js';
@@ -29,15 +32,18 @@ const dto = (d: DayDoc, timezone: string): Day => ({
   overdue: d.status === 'open' && isLate(d.date, timezone),
 });
 
-/** The open day, locked for this transaction so nobody can close it underneath. */
-export async function lockOpenDay(tx: Tx, t: Tenant, extra: { newSession?: boolean } = {}): Promise<DayDoc> {
-  const d = await days.update(
-    t,
-    { status: 'open' },
-    { $inc: { version: 1, sessionCount: extra.newSession ? 1 : 0 } },
-    tx,
-  );
+/**
+ * Takes the next party number of the open day. This locks the day for the rest of the transaction, so nobody
+ * can close it underneath. Every new party needs this one record, so call it as late as possible.
+ */
+export async function startOnOpenDay(tx: Tx, t: Tenant): Promise<DayDoc> {
+  const { timezone } = await outletService.load(t, tx);
+  const d = await days.update(t, { status: 'open' }, { $inc: { version: 1, sessionCount: 1 } }, tx);
   if (!d) throw rule('DAY_NOT_OPEN', 'Open the day first');
+  if (isLate(d.date, timezone))
+    throw rule('PREVIOUS_DAY_OPEN', `${d.date} was never closed. Close it before a new party starts.`, {
+      date: d.date,
+    });
   return d;
 }
 
@@ -54,11 +60,47 @@ export const dayService = {
       latest: latest && dto(latest, o.timezone),
     };
   },
-  async list(t: Tenant) {
+  /** Newest first, a page at a time. `before` is the last date already shown. */
+  async list(t: Tenant, before?: string) {
     const o = await outletService.load(t);
-    return {
-      days: (await days.find(t, {}, { sort: { date: -1 }, limit: 60 })).map((d) => dto(d, o.timezone)),
-    };
+    const page = 60;
+    const found = await days.find(t, before ? { date: { $lt: before } } : {}, {
+      sort: { date: -1 },
+      limit: page + 1,
+    });
+    return { days: found.slice(0, page).map((d) => dto(d, o.timezone)), older: found.length > page };
+  },
+  /** Tells the people who can close a day that it was forgotten. One email per person for each day. */
+  async remindOverdue(): Promise<void> {
+    for (const o of await outlets.all()) {
+      const t = { organizationId: o.organizationId, outletId: o._id };
+      const d = await days.findOne(t, { status: 'open', reminded: { $ne: true } });
+      if (!d || !isLate(d.date, o.timezone)) continue;
+      const openTables = await sessions.count(t, { active: true });
+      const members = (await memberships.inOrganization(o.organizationId)).filter(
+        (m) =>
+          m.status === 'active' &&
+          can(m.role, 'day.manage') &&
+          (m.role === 'admin' || m.outletIds.some((x) => x.equals(o._id))),
+      );
+      const people = await users.byIds(members.map((m) => m.userId));
+      await inTransaction(async (tx) => {
+        const claimed = await days.update(
+          t,
+          { _id: d._id, status: 'open', reminded: { $ne: true } },
+          { $set: { reminded: true } },
+          tx,
+        );
+        if (!claimed) return;
+        for (const u of people)
+          await notify(tx, o.organizationId, 'day-overdue', u.email, String(d._id), {
+            outlet: o.name,
+            date: d.date,
+            openTables,
+            floorUrl: `${env().APP_ORIGIN[0]}/`,
+          });
+      });
+    }
   },
 
   /** The first tap wins. Anyone later gets the same day back, with who opened it. */
@@ -174,3 +216,12 @@ export const dayService = {
     });
   },
 };
+
+export function startDayReminder(everyMs = 10 * 60_000): () => void {
+  const timer = setInterval(() => {
+    dayService
+      .remindOverdue()
+      .catch((err: unknown) => logger.error({ err }, 'The forgotten day reminder had a problem'));
+  }, everyMs);
+  return () => clearInterval(timer);
+}

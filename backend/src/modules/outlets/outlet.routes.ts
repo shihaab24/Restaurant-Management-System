@@ -46,3 +46,14 @@ r.outlet(
   { method: 'post', path: '/tax/rates', summary: 'Add a GST rate', body: api.taxRate, response: api.outlet },
   (c) => outletService.addRate(c.staff, c.body),
 );
+r.outlet(
+  'outlet.manage',
+  {
+    method: 'post',
+    path: '/tax/rates/remove',
+    summary: 'Remove a GST rate that has not started',
+    body: api.taxRateRemoval,
+    response: api.outlet,
+  },
+  (c) => outletService.removeRate(c.staff, c.body),
+);

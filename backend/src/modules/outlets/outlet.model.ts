@@ -22,7 +22,17 @@ export interface OutletDoc {
   timezone: string;
   address: string;
   phone: string;
-  branding: { logoUrl: string | null; coverUrl: string | null };
+  /** Google review link. Empty or missing hides the button on the public menu. */
+  reviewUrl?: string;
+  /** Uploaded pictures, and links to pictures elsewhere. An upload is shown before a link. */
+  branding: {
+    logoUrl: string | null;
+    coverUrl: string | null;
+    logoLink?: string | null;
+    coverLink?: string | null;
+  };
+  /** Goes up with each change. Older records have none, which counts as 0. */
+  version?: number;
   tax: TaxDoc;
 }
 const text = { type: String, default: '' };
@@ -35,7 +45,14 @@ const schema = new Schema<OutletDoc>(
     timezone: { type: String, default: 'Asia/Kolkata' },
     address: text,
     phone: text,
-    branding: { logoUrl: { type: String, default: null }, coverUrl: { type: String, default: null } },
+    reviewUrl: text,
+    version: { type: Number, default: 0 },
+    branding: {
+      logoUrl: { type: String, default: null },
+      coverUrl: { type: String, default: null },
+      logoLink: { type: String, default: null },
+      coverLink: { type: String, default: null },
+    },
     tax: {
       legalName: text,
       address: text,

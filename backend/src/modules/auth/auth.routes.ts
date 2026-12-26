@@ -1,6 +1,6 @@
 import type { CookieOptions, Request, RequestHandler, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { api } from '@ahvanam/shared';
+import { api, formatWait } from '@ahvanam/shared';
 import { env } from '../../config/env.js';
 import { AppError } from '../../common/errors.js';
 import { createRoutes } from '../../common/http.js';
@@ -28,11 +28,14 @@ const perIp = (limit: number): RequestHandler =>
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skip: () => env().NODE_ENV === 'test' && !process.env.TEST_RATE_LIMITS,
-    handler: () => {
+    handler: (req) => {
+      const reset = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
+      const seconds = Math.max(1, Math.ceil(((reset?.getTime() ?? Date.now()) - Date.now()) / 1000));
       throw new AppError(
         429,
         'TOO_MANY_REQUESTS',
-        'Too many attempts from this network. Try again in 15 minutes.',
+        `Too many attempts from this network. Try again in ${formatWait(seconds)}.`,
+        { resendInSeconds: seconds },
       );
     },
   });
@@ -56,6 +59,15 @@ r.open(
     before: [perIp(30)],
   },
   (c) => authService.requestOtp(c.body.email),
+);
+r.open(
+  {
+    method: 'get',
+    path: '/email-status',
+    summary: 'Are sign-in emails being sent?',
+    response: api.emailStatus,
+  },
+  () => Promise.resolve(authService.emailStatus()),
 );
 r.open(
   {

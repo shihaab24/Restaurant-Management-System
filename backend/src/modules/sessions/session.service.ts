@@ -2,6 +2,7 @@ import type { UpdateQuery } from 'mongoose';
 import type { z } from 'zod';
 import {
   computeBill,
+  dietOf,
   type Floor,
   type Session,
   type TaxConfig,
@@ -13,7 +14,7 @@ import { inTransaction, newId, oid, type Id, type Tenant, type Tx } from '../../
 import { AppError, conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
 import { audit } from '../audit/audit.js';
-import { dayService, lockOpenDay } from '../days/day.service.js';
+import { dayService, startOnOpenDay } from '../days/day.service.js';
 import { outletService, taxConfig } from '../outlets/outlet.service.js';
 import { tables, type TableDoc } from '../tables/table.model.js';
 import { leaveGroup } from '../tables/table.service.js';
@@ -36,7 +37,7 @@ export const ticketDto = (t: TicketDoc): Ticket => ({
     id: String(l._id),
     name: l.name,
     option: l.option,
-    diet: l.diet,
+    diet: dietOf(l.diet),
     unitPricePaise: l.unitPricePaise,
     addOns: l.addOns,
     quantity: l.quantity,
@@ -123,11 +124,9 @@ async function expand(tx: Tx, t: Tenant, ids: Id[]) {
 }
 export function assertUsable(list: TableDoc[]) {
   const off = list.find((x) => x.status !== 'active');
-  if (off)
-    throw rule(
-      'TABLE_NOT_IN_SERVICE',
-      `${off.label} is ${off.status === 'inactive' ? 'inactive' : 'out of service'}`,
-    );
+  if (!off) return;
+  const why = { inactive: 'is inactive', out_of_service: 'is out of service', removed: 'was removed' };
+  throw rule('TABLE_NOT_IN_SERVICE', `${off.label} ${why[off.status as keyof typeof why]}`);
 }
 const lockTables = (tx: Tx, t: Tenant, list: TableDoc[], groupId: Id | null) =>
   tables.updateMany(
@@ -141,7 +140,7 @@ export const sessionService = {
   async floor(s: Staff): Promise<Floor> {
     const [day, all, live] = await Promise.all([
       dayService.state(s),
-      tables.find(s, s.role === 'admin' ? {} : { inUse: true }),
+      tables.find(s, s.role === 'admin' ? { status: { $ne: 'removed' } } : { inUse: true }),
       sessions.find(s, { active: true }),
     ]);
     const orders = live.length ? await tickets.find(s, { sessionId: { $in: live.map((x) => x._id) } }) : [];
@@ -162,7 +161,11 @@ export const sessionService = {
           id: String(t._id),
           label: t.label,
           seats: t.seats,
-          state: session ? 'occupied' : t.status === 'active' ? 'available' : t.status,
+          state: session
+            ? 'occupied'
+            : t.status === 'active' || t.status === 'removed'
+              ? 'available'
+              : t.status,
           group:
             members.length > 1
               ? { label: groupLabel(members), tableIds: members.map((m) => String(m._id)) }
@@ -204,12 +207,12 @@ export const sessionService = {
   },
 
   /** Starts a party on a table, together with any free tables grouped with it. */
-  async start(tx: Tx, s: Staff, table: TableDoc): Promise<{ session: SessionDoc; members: TableDoc[] }> {
+  async start(tx: Tx, s: Staff, table: TableDoc): Promise<SessionDoc> {
     const members = table.groupId ? await tables.find(s, { groupId: table.groupId }, tx) : [table];
     assertUsable(members);
-    const day = await lockOpenDay(tx, s, { newSession: true });
     await lockTables(tx, s, members, null);
-    const session = await sessions.create(
+    const day = await startOnOpenDay(tx, s);
+    return sessions.create(
       s,
       {
         dayId: day._id,
@@ -220,14 +223,15 @@ export const sessionService = {
         active: true,
         startedAt: now(),
         endedAt: null,
-        ticketCount: 0,
+        // The party starts with its first order, so that order is counted here and saves a second write.
+        ticketCount: 1,
         mergedInto: null,
         replacesBillId: null,
-        version: 1,
+        alsoReplaces: [],
+        version: 2,
       },
       tx,
     );
-    return { session, members };
   },
 
   async merge(s: Staff, tableIds: string[]) {
@@ -251,8 +255,16 @@ export const sessionService = {
         await tickets.updateMany(s, { sessionId: o._id }, { $set: { sessionId: target._id } }, tx);
         announce(tx, ended);
       }
+      // The next bill has to say which voided bills it replaces, whichever table they came from.
+      const [first, ...more] = live.flatMap((x) => [
+        ...(x.replacesBillId ? [x.replacesBillId] : []),
+        ...(x.alsoReplaces ?? []),
+      ]);
       const merged = await changeSession(tx, s, target._id, null, {
-        $set: { tableIds: all.map((x) => x._id) },
+        $set: {
+          tableIds: all.map((x) => x._id),
+          ...(first && { replacesBillId: first, alsoReplaces: more }),
+        },
       });
       await audit(tx, s, 'table.merged', target._id, {
         after: { tables: groupLabel(all), mergedSessions: others.map((o) => o._id) },

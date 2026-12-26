@@ -7,8 +7,8 @@ import type { Staff } from '../../common/http.js';
 import { disconnectSockets } from '../../realtime/bus.js';
 import { audit } from '../audit/audit.js';
 import type { MembershipDoc } from '../auth/auth.models.js';
-import { authSessions, memberships, users } from '../auth/auth.repository.js';
-import { latestInvites, notify } from '../notifications/notifications.js';
+import { authSessions, memberships, otps, users } from '../auth/auth.repository.js';
+import { failedEmails, latestInvites, notify } from '../notifications/notifications.js';
 import { organizations } from '../organizations/organization.repository.js';
 import { outlets } from '../outlets/outlet.repository.js';
 
@@ -37,6 +37,14 @@ async function load(s: Staff, id: string, tx: Tx) {
   if (!m || !u) throw notFound('That staff member');
   return { m, u };
 }
+const hasJoined = async (m: MembershipDoc) =>
+  m.status === 'active' || (await authSessions.presence([m.userId])).ever.has(String(m.userId));
+async function loadUnusedInvite(s: Staff, id: string, tx: Tx) {
+  const found = await load(s, id, tx);
+  if (await hasJoined(found.m))
+    throw rule('ALREADY_JOINED', `${found.u.name} has already signed in. Deactivate them instead.`);
+  return found;
+}
 const one = async (s: Staff, id: Id) => {
   const found = (await staffService.list(s)).staff.find((x) => x.id === String(id));
   if (!found) throw notFound('That staff member');
@@ -46,9 +54,11 @@ const one = async (s: Staff, id: Id) => {
 export const staffService = {
   async list(s: Staff): Promise<z.input<typeof api.staffList>> {
     const all = await memberships.inOrganization(s.organizationId);
-    const [people, invites] = await Promise.all([
-      users.byIds(all.map((m) => m.userId)),
+    const ids = all.map((m) => m.userId);
+    const [people, invites, presence] = await Promise.all([
+      users.byIds(ids),
       latestInvites(s.organizationId),
+      authSessions.presence(ids),
     ]);
     const staff = all.flatMap((m) => {
       const u = people.find((p) => p._id.equals(m.userId));
@@ -64,6 +74,8 @@ export const staffService = {
           outletIds: m.outletIds.map(String),
           inviteEmail: m.status === 'invited' ? (invites.get(u.email) ?? null) : null,
           isYou: u._id.equals(s.actor.id),
+          signedIn: presence.signedIn.has(String(u._id)),
+          joined: m.status === 'active' || presence.ever.has(String(u._id)),
         },
       ];
     });
@@ -155,7 +167,8 @@ export const staffService = {
       await memberships.update(
         s.organizationId,
         m._id,
-        { status: active ? 'active' : 'deactivated' },
+        // Someone who never signed in goes back to being invited, not active.
+        { status: !active ? 'deactivated' : (await hasJoined(m)) ? 'active' : 'invited' },
         tx.session,
       );
       const key = `${id}:${String(newId())}`;
@@ -181,6 +194,54 @@ export const staffService = {
       return u._id;
     });
     disconnectSockets({ userId: String(userId) });
+    return one(s, oid(id));
+  },
+
+  /** For a typing mistake. Allowed only until the person signs in for the first time. */
+  async changeInviteEmail(s: Staff, id: string, email: string) {
+    const organization = await orgName(s.organizationId);
+    await inTransaction(async (tx) => {
+      const { m, u } = await loadUnusedInvite(s, id, tx);
+      if (u.email === email) throw rule('SAME_EMAIL', 'The invite already goes to that address');
+      const known = await users.byEmail(email, tx.session);
+      if (known && (await memberships.one(s.organizationId, known._id, tx.session)))
+        throw conflict('ALREADY_STAFF', 'Someone with this email is already on the staff list');
+      const elsewhere = (await memberships.ofUser(u._id)).some((x) => !x._id.equals(m._id));
+      if (!known && !elsewhere) await users.setEmail(u._id, email, tx.session);
+      else {
+        const next = known ?? (await users.create({ email, name: u.name }, tx.session));
+        await memberships.update(s.organizationId, m._id, { userId: next._id }, tx.session);
+      }
+      if (m.status === 'deactivated')
+        await memberships.update(s.organizationId, m._id, { status: 'invited' }, tx.session);
+      await failedEmails.dropInvites(s.organizationId, u.email, tx);
+      await notify(tx, s.organizationId, 'staff-invite', email, `${id}:${String(newId())}`, {
+        name: known?.name ?? u.name,
+        role: ROLE_NAME[m.role],
+        organization,
+        loginUrl: loginUrl(),
+      });
+      await audit(tx, s, 'staff.invite_email_changed', m._id, { before: u.email, after: email });
+      await otps.clear(u.email);
+    });
+    return one(s, oid(id));
+  },
+  async cancelInvite(s: Staff, id: string) {
+    await inTransaction(async (tx) => {
+      const { m, u } = await loadUnusedInvite(s, id, tx);
+      await memberships.remove(s.organizationId, m._id, tx.session);
+      await failedEmails.dropInvites(s.organizationId, u.email, tx);
+      await audit(tx, s, 'staff.invite_cancelled', m._id, { before: { email: u.email, role: m.role } });
+    });
     return { ok: true as const };
+  },
+
+  failedEmails: (s: Staff) => failedEmails.list(s.organizationId),
+  async sendEmailAgain(s: Staff, id: string) {
+    await inTransaction(async (tx) => {
+      if (!(await failedEmails.sendAgain(s.organizationId, id, tx))) throw notFound('That email');
+      await audit(tx, s, 'email.sent_again', oid(id));
+    });
+    return failedEmails.list(s.organizationId);
   },
 };

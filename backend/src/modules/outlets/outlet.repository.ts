@@ -11,6 +11,8 @@ export const outlets = {
   bySlug: (slug: string) => Outlet.findOne({ slug }).lean<OutletDoc>().exec(),
   inOrganization: (organizationId: Id) =>
     Outlet.find({ organizationId }).sort({ name: 1 }).lean<OutletDoc[]>().exec(),
+  /** Every outlet of every business. Only for background work that then handles one tenant at a time. */
+  all: () => Outlet.find().lean<OutletDoc[]>().exec(),
   create: async (data: Partial<OutletDoc>, session: ClientSession) =>
     (await Outlet.create([data], { session }))[0]!.toObject() as OutletDoc,
   update: (t: Tenant, change: UpdateQuery<OutletDoc>, session: ClientSession) =>

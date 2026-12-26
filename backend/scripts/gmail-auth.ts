@@ -1,4 +1,3 @@
-
 import dotenv from 'dotenv';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -18,8 +17,7 @@ const DEFAULT_REDIRECT = 'http://localhost:3000/oauth2callback';
 function readConfig() {
   const clientId = process.env.GMAIL_CLIENT_ID?.trim() ?? '';
   const clientSecret = process.env.GMAIL_CLIENT_SECRET?.trim() ?? '';
-  const redirectUri =
-    process.env.GMAIL_REDIRECT_URI?.trim() || DEFAULT_REDIRECT;
+  const redirectUri = process.env.GMAIL_REDIRECT_URI?.trim() || DEFAULT_REDIRECT;
 
   if (isPlaceholder(clientId) || isPlaceholder(clientSecret)) {
     throw new Error(
@@ -29,13 +27,8 @@ function readConfig() {
 
   const url = new URL(redirectUri);
 
-  if (
-    url.protocol !== 'http:' ||
-    !['localhost', '127.0.0.1'].includes(url.hostname)
-  ) {
-    throw new Error(
-      `GMAIL_REDIRECT_URI must use localhost or 127.0.0.1. Current value: ${url.origin}`,
-    );
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)) {
+    throw new Error(`GMAIL_REDIRECT_URI must use localhost or 127.0.0.1. Current value: ${url.origin}`);
   }
 
   const port = Number(url.port || 80);
@@ -83,12 +76,7 @@ function openBrowser(target: string): void {
   child.unref();
 }
 
-function sendHtml(
-  res: ServerResponse,
-  status: number,
-  heading: string,
-  body: string,
-): void {
+function sendHtml(res: ServerResponse, status: number, heading: string, body: string): void {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -108,11 +96,7 @@ async function main(): Promise<void> {
   const cfg = readConfig();
   const state = randomBytes(16).toString('hex');
 
-  const oauth2 = new google.auth.OAuth2(
-    cfg.clientId,
-    cfg.clientSecret,
-    cfg.redirectUri,
-  );
+  const oauth2 = new google.auth.OAuth2(cfg.clientId, cfg.clientSecret, cfg.redirectUri);
 
   // Construct the Google OAuth URL explicitly.
   const params = new URLSearchParams();
@@ -125,8 +109,7 @@ async function main(): Promise<void> {
   params.set('prompt', 'consent');
   params.set('state', state);
 
-  const authUrl =
-    `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 
   // Verify the generated URL before opening the browser.
   const parsedAuthUrl = new URL(authUrl);
@@ -160,32 +143,18 @@ async function main(): Promise<void> {
       const returnedState = incoming.searchParams.get('state');
 
       if (error) {
-        sendHtml(
-          res,
-          400,
-          'Authorization failed',
-          'Google did not approve access. Check your terminal.',
-        );
+        sendHtml(res, 400, 'Authorization failed', 'Google did not approve access. Check your terminal.');
 
         completed = true;
-        server.close(() =>
-          reject(new Error(`Google authorization failed: ${error}`)),
-        );
+        server.close(() => reject(new Error(`Google authorization failed: ${error}`)));
         return;
       }
 
       if (!code || returnedState !== state) {
-        sendHtml(
-          res,
-          400,
-          'Invalid callback',
-          'Missing authorization code or state mismatch.',
-        );
+        sendHtml(res, 400, 'Invalid callback', 'Missing authorization code or state mismatch.');
 
         completed = true;
-        server.close(() =>
-          reject(new Error('Invalid OAuth callback or state mismatch.')),
-        );
+        server.close(() => reject(new Error('Invalid OAuth callback or state mismatch.')));
         return;
       }
 
@@ -229,21 +198,12 @@ async function main(): Promise<void> {
           server.close(() => resolvePromise());
         })
         .catch((err: unknown) => {
-          sendHtml(
-            res,
-            500,
-            'Token exchange failed',
-            'Check the terminal for the error.',
-          );
+          sendHtml(res, 500, 'Token exchange failed', 'Check the terminal for the error.');
 
           completed = true;
           server.close(() =>
             reject(
-              new Error(
-                `Token exchange failed: ${
-                  err instanceof Error ? err.message : 'Unknown error'
-                }`,
-              ),
+              new Error(`Token exchange failed: ${err instanceof Error ? err.message : 'Unknown error'}`),
             ),
           );
         });
@@ -258,9 +218,7 @@ async function main(): Promise<void> {
       console.log('Opening authorization URL...');
       openBrowser(authUrl);
 
-      console.log(
-        '\nIf the browser does not open, copy the complete URL below:\n',
-      );
+      console.log('\nIf the browser does not open, copy the complete URL below:\n');
       console.log(authUrl);
       console.log('\nWaiting for Google authorization...');
     });

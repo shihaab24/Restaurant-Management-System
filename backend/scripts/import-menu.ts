@@ -23,6 +23,7 @@ script(async () => {
       `${x.action.padEnd(9)} ${x.category} / ${x.name}: ${x.prices.map((p) => `${p.name} ${formatPaise(p.pricePaise)}`.trim()).join(', ')}`,
     );
   for (const p of r.problems) console.log(`Line ${p.line}: ${p.message}`);
+  for (const n of r.notes) console.log(n);
   console.log(
     `${r.dryRun ? 'Dry run, nothing saved' : 'Saved'}: ${r.counts.create} new, ${r.counts.update} changed, ${r.counts.unchanged} the same.`,
   );

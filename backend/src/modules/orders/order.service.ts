@@ -1,4 +1,4 @@
-import type { SubmitTicket } from '@ahvanam/shared';
+import { dietOf, type SubmitTicket } from '@ahvanam/shared';
 import { now } from '../../common/clock.js';
 import { inTransaction, newId, oid, type Tenant, type Tx } from '../../common/db.js';
 import { conflict, notFound, rule } from '../../common/errors.js';
@@ -48,7 +48,7 @@ async function priceLines(tx: Tx, t: Tenant, input: SubmitTicket['lines']): Prom
       name: item.name.en,
       category: cats.find((c) => c._id.equals(item.categoryId))?.name.en ?? '',
       option: option?.name.en ?? null,
-      diet: item.diet,
+      diet: dietOf(item.diet),
       unitPricePaise: option ? option.pricePaise : item.pricePaise!,
       addOns,
       quantity: l.quantity,
@@ -81,8 +81,9 @@ export const orderService = {
           { sessionId: current ? String(current._id) : null },
         );
       const lines = await priceLines(tx, s, input.lines);
-      const base = current ?? (await sessionService.start(tx, s, table)).session;
-      const session = await changeSession(tx, s, base._id, null, { $inc: { ticketCount: 1 } });
+      const session = current
+        ? await changeSession(tx, s, current._id, null, { $inc: { ticketCount: 1 } })
+        : await sessionService.start(tx, s, table);
       const made = await tickets.create(
         s,
         {

@@ -18,6 +18,11 @@ r.outlet(
   (c) => billService.print(c.staff, c.params.id!),
 );
 r.outlet(
+  'bill.issue',
+  { method: 'post', path: '/:id/print/failed', summary: 'Take back a print', response: api.printResult },
+  (c) => billService.printFailed(c.staff, c.params.id!),
+);
+r.outlet(
   'bill.void',
   {
     method: 'post',

@@ -71,7 +71,9 @@ export function formatPaiseShort(paise: number): string {
 
 /** Reads "680" or "680.50" typed by a person into paise. Returns null when it is not a price. */
 export function parseRupees(text: string): number | null {
-  const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  // Written the way the app writes it: ₹1,250.50
+  const plain = text.replace(/₹|rs\.?|[,\s]/gi, '');
+  const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(plain);
   if (!m) return null;
   return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
 }

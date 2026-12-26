@@ -1,10 +1,10 @@
-import { ROLE_PERMISSIONS, type api } from '@ahvanam/shared';
+import { ROLE_PERMISSIONS, formatWait, type api } from '@ahvanam/shared';
 import type { z } from 'zod';
 import { now } from '../../common/clock.js';
 import { newId } from '../../common/db.js';
 import { AppError } from '../../common/errors.js';
 import { logger, maskEmail } from '../../common/logger.js';
-import { sendOtp } from '../../integrations/email/mailer.js';
+import { mailTrouble, sendOtp } from '../../integrations/email/mailer.js';
 import { disconnectSockets } from '../../realtime/bus.js';
 import { audit } from '../audit/audit.js';
 import { organizations } from '../organizations/organization.repository.js';
@@ -41,20 +41,30 @@ export const authService = {
   async requestOtp(email: string) {
     logger.info({ to: maskEmail(email) }, 'OTP email request received');
     const code = newOtp();
-    if (!(await otps.issue(email, hashOtp(email, code))))
-      throw new AppError(429, 'OTP_LIMIT', 'Please wait before asking for another code', {
-        resendInSeconds: 60,
+    const codeHash = hashOtp(email, code);
+    const at = now();
+    if (!(await otps.issue(email, codeHash, at))) {
+      const resendInSeconds = await otps.waitSeconds(email);
+      throw new AppError(429, 'OTP_LIMIT', `You can ask for another code in ${formatWait(resendInSeconds)}`, {
+        resendInSeconds,
       });
+    }
     // Not awaited: the time taken would reveal whether the email exists.
     void (async () => {
       const user = await users.byEmail(email);
       const eligible = user && (await memberships.ofUser(user._id)).some((m) => m.status !== 'deactivated');
-      if (eligible) await sendOtp(email, user.name, code);
-    })().catch((err: unknown) =>
-      logger.error({ err, to: maskEmail(email) }, 'The sign-in email was not sent'),
-    );
-    return { resendInSeconds: 60 };
+      if (!eligible) return;
+      try {
+        await sendOtp(email, user.name, code);
+      } catch (err) {
+        logger.error({ err, to: maskEmail(email) }, 'The sign-in email was not sent');
+        await otps.takeBack(email, codeHash, at);
+      }
+    })().catch((err: unknown) => logger.error({ err }, 'A sign-in code could not be handled'));
+    return { resendInSeconds: 60, emailWorking: !mailTrouble() };
   },
+  /** About the email service as a whole, so it says nothing about any one address. */
+  emailStatus: () => ({ emailWorking: !mailTrouble() }),
 
   async verifyOtp(email: string, code: string, device: string): Promise<Tokens> {
     const challenge = await otps.attempt(email);

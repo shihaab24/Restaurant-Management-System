@@ -21,6 +21,8 @@ export interface DayDoc extends Tenant {
   sessionCount: number;
   /** Raised by anything that depends on the day being open, so it cannot be closed at the same moment. */
   version: number;
+  /** Set once the people in charge were told that this day was forgotten. */
+  reminded?: boolean;
 }
 const schema = new Schema<DayDoc>(
   {
@@ -34,6 +36,7 @@ const schema = new Schema<DayDoc>(
     closedLate: { type: Boolean, default: false },
     sessionCount: { type: Number, default: 0 },
     version: { type: Number, default: 0 },
+    reminded: { type: Boolean, default: false },
   },
   { timestamps: true, collection: 'businessDays' },
 );

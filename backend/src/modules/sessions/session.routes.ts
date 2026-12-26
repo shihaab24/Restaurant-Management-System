@@ -55,9 +55,9 @@ r.outlet(
     method: 'post',
     path: '/:id/bills',
     summary: 'Generate the bill',
-    body: api.expectedVersion,
+    body: api.issueBill,
     response: api.bill,
     status: 201,
   },
-  (c) => billService.create(c.staff, c.params.id!, c.body.expectedVersion, idempotency(c.req, [c.params.id])),
+  (c) => billService.create(c.staff, c.params.id!, c.body, idempotency(c.req, [c.params.id])),
 );
