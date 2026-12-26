@@ -100,3 +100,36 @@
   --sh-3: 0 24px 64px -12px rgba(0, 0, 0, 0.75);
   color-scheme: dark;
 }
+
+/* The guest menu: deep teal, warm gold and ivory in both looks. */
+:root {
+  --m-teal-1: #0f4c57;
+  --m-teal-2: #0a363f;
+  --m-teal-3: #08303a;
+  --m-teal-4: #051f25;
+  --m-teal-lit: #23808f;
+  --m-ivory: #fffaf0;
+  --m-field: #fffdf8;
+  --m-field-ink: #14262a;
+  --m-field-soft: #4b6165;
+  --m-gold: #f6cd73;
+  --m-gold-hi: #fbdc93;
+  --m-gold-lo: #eebc52;
+  --m-gold-line: #d6a648;
+  --m-gold-ink: #0c3c45;
+  --m-gold-text: #f4cf7c;
+  --m-on-teal: rgba(255, 255, 255, 0.86);
+  --m-hair: rgba(255, 255, 255, 0.18);
+  --m-well: rgba(2, 20, 25, 0.5);
+  --m-shade: rgba(0, 0, 0, 0.42);
+  --m-draw: #a87420;
+  /* the opening curtain */
+  --m-fold-1: #8a5a12;
+  --m-fold-2: #f0c565;
+  --m-fold-3: #c78f2e;
+  --m-fold-4: #6d440a;
+  --m-swag: #b67c25;
+}
+[data-theme='evening'] {
+  --m-draw: #d6a648;
+}

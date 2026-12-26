@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /m/
+Allow: /api/v1/public/
+Allow: /assets/
+Allow: /icon.svg
+Disallow: /
