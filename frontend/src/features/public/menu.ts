@@ -135,6 +135,9 @@ export function searchDishes(items: readonly Item[], text: string): { dishes: It
 
 /** ImageKit makes a picture of the right size. Photos from other sites are used as they are. */
 export function sized(url: string, width: number): string {
+  // Unsplash, a common source of photo links, takes the width in the address.
+  if (/^https:\/\/images\.unsplash\.com\/.+[?&]w=\d+/.test(url))
+    return url.replace(/([?&]w=)\d+/, `$1${width}`);
   if (!/^https:\/\/ik\.imagekit\.io\//.test(url) || /[?&/]tr[=:]/.test(url)) return url;
   return `${url}${url.includes('?') ? '&' : '?'}tr=w-${width}`;
 }

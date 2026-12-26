@@ -13,6 +13,7 @@ import {
   parseRupees,
   periodRange,
   shiftPeriod,
+  pictureAddress,
 } from './index.js';
 
 const line = (unitPricePaise: number, quantity = 1, addOns: number[] = []) => ({
@@ -125,4 +126,24 @@ describe('a GSTIN and the address on the bill (row 21)', () => {
     expect(gstStateMismatch('27AAPFU0939F1ZV', 'Main Road')).toBeFalsy();
     expect(gstStateMismatch('', 'Main Road, Palakollu 534260')).toBeFalsy();
   });
+});
+
+it('finds the picture inside a link copied from an image search', () => {
+  const real = 'https://a.example/dal.jpg?w=9&h=2';
+  const e = encodeURIComponent(real);
+  for (const v of [
+    real,
+    ` "${real}" `,
+    `https://www.google.com/imgres?q=dal&imgurl=${e}&docid=1`,
+    `https://www.google.co.in/imgres?imgurl=${e}`,
+    `https://www.bing.com/images/search?view=detailV2&mediaurl=${e}&expw=9`,
+  ])
+    expect(pictureAddress(v)).toBe(real);
+  for (const v of [
+    '',
+    'dal.jpg',
+    'https://www.google.com/imgres?imgurl=https%E0%A4%A',
+    `https://x.example/?imgurl=${e}`,
+  ])
+    expect(pictureAddress(v)).toBe(v);
 });

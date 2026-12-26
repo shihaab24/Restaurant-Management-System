@@ -66,7 +66,10 @@ const COLUMNS = [
   'price',
   'add_on',
   'add_on_te',
+  'image_url',
 ] as const;
+/** Other names people give the photo column. */
+const PHOTO_COLUMN = /^(image|photo|picture)(_(url|link|address))?$/;
 const REQUIRED = ['category', 'name', 'diet', 'price'] as const;
 type Row = Record<(typeof COLUMNS)[number], string>;
 const DIET: Record<string, ItemInput['diet']> = {
@@ -94,7 +97,10 @@ export function readMenuFile(csv: string): {
   const problems: ImportResult['problems'] = [];
   const notes: string[] = [];
   const [head, ...rows] = parseCsv(csv);
-  const names = (head?.cells ?? []).map((h) => h.toLowerCase().replace(/[\s-]+/g, '_'));
+  const names = (head?.cells ?? []).map((h) => {
+    const name = h.toLowerCase().replace(/[\s-]+/g, '_');
+    return PHOTO_COLUMN.test(name) ? 'image_url' : name;
+  });
   const missing = REQUIRED.filter((c) => !names.includes(c));
   if (missing.length)
     return {
@@ -112,6 +118,7 @@ export function readMenuFile(csv: string): {
       `${unused.length === 1 ? 'This column is' : 'These columns are'} not used: ${unused.join(', ')}`,
     );
   const drafts = new Map<string, Draft>();
+  const badPhotos = new Map<string, string>();
   for (const { line, cells } of rows) {
     const r = Object.fromEntries(COLUMNS.map((c) => [c, cleanText(cells[names.indexOf(c)] ?? '')])) as Row;
     const say = (message: string) => problems.push({ line, message });
@@ -152,12 +159,25 @@ export function readMenuFile(csv: string): {
       drafts.set(k, d);
     }
     const i = d.input;
+    // One photo for the dish. It may stand on any of its rows.
+    if (r.image_url && !i.imageLink) {
+      const link = api.photoLink.safeParse(r.image_url);
+      if (link.success) i.imageLink = link.data;
+      else if (!badPhotos.has(k)) badPhotos.set(k, `${i.name.en} (line ${line})`);
+    }
     if (r.add_on) i.addOns.push({ name: { en: r.add_on, te: r.add_on_te }, pricePaise });
     else if (r.option) {
       i.choiceLabel ??= { en: r.choice || 'Portion', te: r.choice_te };
       i.options.push({ name: { en: r.option, te: r.option_te }, pricePaise });
     } else if (i.pricePaise !== null || i.options.length) say(`${r.name} is listed twice in ${r.category}`);
     else i.pricePaise = pricePaise;
+  }
+  for (const [k, d] of drafts) if (d.input.imageLink) badPhotos.delete(k);
+  if (badPhotos.size) {
+    const named = [...badPhotos.values()].slice(0, 5);
+    notes.push(
+      `${badPhotos.size === 1 ? '1 photo link is' : `${badPhotos.size} photo links are`} not used, because a link must start with https://: ${named.join(', ')}${badPhotos.size > 5 ? ' and more' : ''}. The dishes are saved without it.`,
+    );
   }
   const longCategories = new Set<string>();
   for (const d of drafts.values()) {
@@ -183,7 +203,7 @@ export function readMenuFile(csv: string): {
 }
 
 const comparable = (
-  i: Pick<ItemDoc, 'name' | 'description' | 'diet' | 'choiceLabel' | 'pricePaise'> & {
+  i: Pick<ItemDoc, 'name' | 'description' | 'diet' | 'imageLink' | 'choiceLabel' | 'pricePaise'> & {
     options: { name: Words; pricePaise: number }[];
     addOns: { name: Words; pricePaise: number }[];
   },
@@ -194,6 +214,7 @@ const comparable = (
     w(i.name),
     w(i.description),
     dietOf(i.diet),
+    i.imageLink ?? null,
     w(i.choiceLabel),
     i.pricePaise,
     o(i.options),
@@ -218,6 +239,7 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
     const existing = await items.find(s, {}, tx);
     let order = Math.max(-1, ...cats.map((c) => c.order)) + 1;
     const rows: ImportResult['rows'] = [];
+    let covered = 0;
     const newCategories: CategoryDoc[] = [];
     const newItems: Parameters<typeof items.createMany>[1] = [];
     const changes: Parameters<typeof items.updateEach>[1] = [];
@@ -228,10 +250,13 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
         : [];
       // An archived dish is only a match when no dish on the menu has the name.
       const current = matches.find((i) => i.state !== 'archived') ?? matches[0];
+      // A dish without a photo in the file keeps the one it has.
+      const imageLink = input.imageLink ?? current?.imageLink ?? null;
+      if (input.imageLink && current?.imageUrl) covered++;
       const action = !current
         ? 'create'
         : comparable(current) ===
-            comparable({ ...input, pricePaise: input.choiceLabel ? null : input.pricePaise })
+            comparable({ ...input, imageLink, pricePaise: input.choiceLabel ? null : input.pricePaise })
           ? 'unchanged'
           : 'update';
       const priced = (o: ItemInput['options']) =>
@@ -243,6 +268,7 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
         name: input.name.en,
         telugu: input.name.te,
         diet: input.diet,
+        photo: current?.imageUrl ?? imageLink,
         prices: input.choiceLabel ? priced(input.options) : [{ name: '', pricePaise: input.pricePaise ?? 0 }],
         addOns: priced(input.addOns),
       });
@@ -269,7 +295,7 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
           ...input,
           categoryId: String(cat._id),
           imageUrl: current?.imageUrl ?? null,
-          imageLink: current?.imageLink ?? null,
+          imageLink,
           displayOrder: current?.displayOrder ?? input.displayOrder,
           options: reuse(input.options, current?.options),
           addOns: reuse(input.addOns, current?.addOns),
@@ -286,6 +312,10 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
     if (archived)
       notes.push(
         `${archived === 1 ? '1 dish in the file is' : `${archived} dishes in the file are`} archived here. They stay archived until you restore them.`,
+      );
+    if (covered)
+      notes.push(
+        `${covered === 1 ? '1 dish has' : `${covered} dishes have`} an uploaded photo. Guests keep seeing the upload, not the link from the file.`,
       );
     const counts = { create: 0, update: 0, unchanged: 0 };
     rows.forEach((r) => counts[r.action]++);

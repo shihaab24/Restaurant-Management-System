@@ -72,6 +72,21 @@ export const httpsUrl = z
   .trim()
   .max(MAX_LINK, `Use a link of ${MAX_LINK} characters or fewer`)
   .pipe(z.url({ protocol: /^https$/, error: 'Use a link that starts with https://' }));
+/**
+ * The picture's own address, taken out of what people copy. "Copy link address" in Google and Bing image search
+ * gives a page of the search engine that has the real address inside it.
+ */
+export function pictureAddress(text: string): string {
+  const v = text.trim().replace(/^["'<]+|["'>]+$/g, '');
+  const inner =
+    /^https?:\/\/(?:www\.)?google\.[a-z.]+\/imgres\?(?:[^#]*&)?imgurl=(https[^&#]+)/i.exec(v) ??
+    /^https?:\/\/(?:www\.)?bing\.com\/images\/[^?]*\?(?:[^#]*&)?mediaurl=(https[^&#]+)/i.exec(v);
+  try {
+    return inner ? decodeURIComponent(inner[1]!) : v;
+  } catch {
+    return v;
+  }
+}
 /** GST state and territory codes: 01 to 38, 97 (other territory) and 99 (centre). */
 const isGstState = (code: number) => (code >= 1 && code <= 38) || code === 97 || code === 99;
 /** Numbers are often copied from a certificate with spaces or dashes in them. */

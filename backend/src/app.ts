@@ -77,7 +77,7 @@ export function createApp(): Express {
 
   app.use(cookieParser());
 
-  app.use('/api/v1/outlets/:outletId/menu/import', express.json({ limit: '1200kb' }));
+  app.use('/api/v1/outlets/:outletId/menu/import', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/v1', (_req, res, next) => {

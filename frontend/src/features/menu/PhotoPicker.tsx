@@ -1,9 +1,20 @@
 import { ImageSquare, Trash, UploadSimple } from '@phosphor-icons/react';
 import { useEffect, useId, useState } from 'react';
-import { api } from '@ahvanam/shared';
+import { api, pictureAddress } from '@ahvanam/shared';
 import { messageOf, photoUrl, post } from '../../lib/api';
 import { useOutlet } from '../../lib/auth';
 import { Btn, I, Input } from '../../ui/kit';
+
+const HOW =
+  'In Google Images, click the picture so that it opens large. Then right-click the large picture and choose "Copy image address".';
+/** Why a link shows no picture, in words that say what to do instead. */
+function whyNot(link: string): string {
+  if (/^data:/i.test(link)) return `This is only a small preview, not a link. ${HOW}`;
+  if (!/^https:/i.test(link)) return 'A link must start with https://';
+  if (/^https:\/\/((www\.)?google\.|share\.google|images\.app\.goo\.gl|(www\.)?bing\.com)/i.test(link))
+    return `This link opens a page of the search engine, not a picture. ${HOW}`;
+  return `No picture opens at this link. It may be a web page, or the website does not share its pictures. ${HOW} You can also upload the photo.`;
+}
 
 /**
  * A photo can be uploaded, linked, or both. An upload is kept in our photo store and always wins.
@@ -50,22 +61,25 @@ export function PhotoPicker({
       onBusy?.(false);
     }
   };
-  const good = /^https:\/\/[^\s/]+\.[^\s/]+/.test(link.trim());
-  const url = sending ?? (upload ? photoUrl(upload) : good ? link.trim() : null);
+  const typed = link.trim();
+  const good = /^https:\/\/[^\s/]+\.[^\s/]+/.test(typed);
+  const url = sending ?? (upload ? photoUrl(upload) : good ? typed : null);
   const failed = !!url && broken === url;
   const status = sending
     ? 'Sending the photo…'
     : failed
       ? upload
         ? 'The saved photo cannot be loaded right now. Guests see a drawing instead.'
-        : 'No picture opens at this link. Guests would see a drawing instead. Use the address of the picture itself, or upload the photo.'
+        : `${whyNot(typed)} Until then, guests see a drawing.`
       : upload
-        ? link.trim()
+        ? typed
           ? 'Guests see the uploaded photo. The link is used if you remove the upload.'
           : 'Guests see the uploaded photo.'
         : good
           ? 'Guests see the photo from this link.'
-          : 'No photo yet. Guests see a drawing instead.';
+          : typed
+            ? whyNot(typed)
+            : 'No photo yet. Guests see a drawing instead.';
   return (
     <fieldset className="plain">
       <legend>Photo</legend>
@@ -73,6 +87,7 @@ export function PhotoPicker({
         <div className="thumb">
           {url && !failed ? (
             <img
+              key={url}
               src={url}
               alt={`Preview of ${name}`}
               referrerPolicy="no-referrer"
@@ -107,9 +122,14 @@ export function PhotoPicker({
               </Btn>
             )}
           </div>
-          <p className={failed ? 'err' : 'muted'} role="status" id={about}>
+          <p className={failed || (!upload && typed && !good) ? 'err' : 'muted'} role="status" id={about}>
             {status}
           </p>
+          {failed && (
+            <Btn small look="quiet" onClick={() => setBroken(null)}>
+              Try again
+            </Btn>
+          )}
         </div>
       </div>
       <Input
@@ -120,7 +140,7 @@ export function PhotoPicker({
         maxLength={5000}
         value={link}
         error={linkError}
-        onChange={(e) => onLink(e.target.value)}
+        onChange={(e) => onLink(pictureAddress(e.target.value))}
       />
       {error && (
         <em className="err" role="alert">

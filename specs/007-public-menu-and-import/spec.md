@@ -28,6 +28,8 @@ Choose a CSV file, see every change and problem, then save. Any problem saves no
 - The choice of Veg, Non-Veg or All never locks. It can be changed on every page.
 - Animations are off for people who chose less motion.
 - Import never removes a dish.
+- A file may have a photo link for each dish, in the column `image_url` (or `image`, `photo`, `photo url`). It fills the dish's photo link. An empty cell keeps the photo the dish has. An uploaded photo stays in front of a link. A link that is not `https` is left out and named, and the dish is still saved. The list shows every photo before saving.
+- The sample file has every column.
 - Copy skips dishes that are already there.
 - Browsers check with the server on every load, so a hidden dish is gone at once.
 

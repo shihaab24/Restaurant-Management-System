@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFilters, writeFilters } from '../src/features/history/HistoryPage';
+import { SAMPLE } from '../src/features/menu/ImportPage';
 import { PhotoPicker } from '../src/features/menu/PhotoPicker';
 import { isFoodType, photoOf } from '../src/features/menu/price';
 import { SuggestBox } from '../src/ui/suggest';
@@ -33,6 +34,19 @@ describe('menu', () => {
   });
 });
 
+it('the sample file fills in every column', () => {
+  const [head, ...rows] = SAMPLE.trim()
+    .split('\n')
+    .map((l) => l.split(','));
+  expect(head).toHaveLength(15);
+  expect(head!.at(-1)).toBe('image_url');
+  for (const r of rows) {
+    expect(r).toHaveLength(head!.length);
+    expect(r.at(-1)).toMatch(/^https:/);
+  }
+  expect(head!.every((_, i) => rows.some((r) => r[i]))).toBe(true);
+});
+
 describe('the photo picker', () => {
   afterEach(() => vi.unstubAllGlobals());
   function Form({ upload: first = null as string | null }) {
@@ -47,6 +61,23 @@ describe('the photo picker', () => {
     expect(picture()).toHaveAttribute('src', 'https://photos.example/dal.jpg');
     fireEvent.error(picture()!);
     expect(screen.getByRole('status')).toHaveTextContent('No picture opens at this link');
+  });
+  it('takes the picture out of a Google page link, and explains the links that cannot work', async () => {
+    render(<Form />);
+    const box = screen.getByRole('textbox');
+    const paste = (text: string) => fireEvent.change(box, { target: { value: text } });
+    paste(
+      'https://www.google.com/imgres?q=dal&imgurl=https%3A%2F%2Fphotos.example%2Fdal.jpg%3Fw%3D9&docid=x',
+    );
+    expect(box).toHaveValue('https://photos.example/dal.jpg?w=9');
+    expect(picture()).toHaveAttribute('src', 'https://photos.example/dal.jpg?w=9');
+    paste('https://share.google/images/abc');
+    fireEvent.error(picture()!);
+    expect(screen.getByRole('status')).toHaveTextContent(/page of the search engine.*Copy image address/);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(picture()).toHaveAttribute('src', 'https://share.google/images/abc');
+    paste('data:image/jpeg;base64,/9j/4AAQ');
+    expect(screen.getByRole('status')).toHaveTextContent(/small preview/);
   });
   it('2: sends a chosen file and shows the saved photo', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }));

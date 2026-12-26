@@ -166,7 +166,7 @@ test('admin screens', async ({ browser }) => {
       name: 'menu.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from(
-        'category,name,diet,price\nStarters,Paneer Tikka,veg,280\nBiryani,Chicken Biryani,non-veg,\n',
+        'category,name,diet,price,image_url\nStarters,Paneer Tikka,veg,280,\nBiryani,Chicken Biryani,non-veg,,\n',
       ),
     });
     await expect(page.getByText(/Fix \d+ problem/)).toBeVisible();
