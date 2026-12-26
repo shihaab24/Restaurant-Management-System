@@ -24,6 +24,12 @@ Read this first when picking up the work. Rules are in `specs/constitution.md`, 
 
 All 109 rows of the team's bug sheet were checked. See `BUG_TRIAGE.md`, `IMPLEMENTATION_REPORT.md` and `MENU_REDESIGN_REPORT.md` in the main folder. The work is on the branch `feat/ahwanam-bugfixes-and-menu-redesign` and waits for review. Constitution 1.6 lists the rules that changed.
 
+## 26 December 2026: photo links
+
+- The menu import reads the photo link of each dish from the file (`image_url`), and shows the photos before saving. Files up to 3 MB are accepted, was 1 MB.
+- The sample file has every column, filled in.
+- A link copied from a Google or Bing results page becomes the address of the picture. A link that shows no picture now says why and what to do.
+
 ## What was there at the start
 
 The visual prototype (`index.html`, `assets/`, six page folders), 323 design screens and the constitution. There was no application code, no Firebase code and no spec files. The file `ahwanam-phase-1-2-spec.md` named in §23.1 was not in the project. Everything in `shared/`, `backend/`, `frontend/` and `e2e/` was written new. The prototype was kept and none of its code was reused.
@@ -35,9 +41,9 @@ Last run on 26 December 2026:
 | Check | Result |
 |---|---|
 | `npm run check`: types, lint, format, build | Passed |
-| Shared rules (money, dates, validation) | 14 of 14 passed |
-| Server, against a real MongoDB replica set | 109 of 109 passed |
-| Screen parts | 35 of 35 passed |
+| Shared rules (money, dates, validation) | 15 of 15 passed |
+| Server, against a real MongoDB replica set | 112 of 112 passed |
+| Screen parts | 37 of 37 passed |
 | `npm run e2e`: full flow in Chrome | 11 of 11 passed |
 | `npm run e2e`: every screen at 1440 px and 360 px | 2 of 2 passed. Pictures are in `docs/screens` |
 | `npm audit` | No known problems |
