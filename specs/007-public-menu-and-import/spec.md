@@ -26,6 +26,7 @@ Choose a CSV file, see every change and problem, then save. Any problem saves no
 - Every visible dish can be reached, also when its category is unknown or missing.
 - Veg and Non-Veg come from the dish, never from its name.
 - The choice of Veg, Non-Veg or All never locks. It can be changed on every page.
+- Another choice of Veg, Non-Veg or All opens its categories, also from inside a category. A search stays. No page says only that a category has no such dishes.
 - Animations are off for people who chose less motion.
 - Import never removes a dish.
 - A file may have a photo link for each dish, in the column `image_url` (or `image`, `photo`, `photo url`). It fills the dish's photo link. An empty cell keeps the photo the dish has. An uploaded photo stays in front of a link. A link that is not `https` is left out and named, and the dish is still saved. The list shows every photo before saving.

@@ -163,11 +163,42 @@ describe('the guest menu page', () => {
     expect(await screen.findByText('1 category · 1 dish')).toBeVisible();
     await press('All');
     expect(await screen.findByText('2 categories · 3 dishes')).toBeVisible();
+  });
+  it('shows the categories of the other food type when it is chosen inside a category', async () => {
+    const router = open('/m/demo?food=veg');
+    // Veg Soups has nothing for Non-Veg.
     await press(/^Veg Soups/);
     await press('Non-Veg');
-    expect(await screen.findByRole('heading', { name: 'No Non-Veg dishes here' })).toBeVisible();
-    await press('Show all dishes here');
-    expect(await screen.findByRole('heading', { name: 'Tomato Soup' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Non-Veg menu' })).toHaveFocus();
+    expect(router.state.location.search).toBe('?food=non_veg');
+    // Starters has both, and does the same.
+    await press(/^Starters/);
+    expect(await screen.findByRole('heading', { name: 'Chicken 65' })).toBeVisible();
+    await press('Veg');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Veg menu' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Veg Soups/ })).toBeVisible();
+    await press(/^Veg Soups/);
+    await press('All');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Full menu' })).toBeVisible();
+    // The food type that is already chosen changes nothing.
+    await press(/^Veg Soups/);
+    await press('All');
+    expect(screen.getByRole('heading', { level: 1, name: 'Veg Soups' })).toBeVisible();
+    await press('Back to categories');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Full menu' })).toBeVisible();
+  });
+  it('keeps a search when the food type changes, and ends at the categories', async () => {
+    open(`/m/demo?food=veg&in=${id(1)}`);
+    await userEvent.type(await screen.findByRole('searchbox'), 'chicken');
+    await press('Non-Veg');
+    expect(await screen.findByRole('heading', { name: 'Chicken 65' })).toBeVisible();
+    await press('Clear search');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Non-Veg menu' })).toBeVisible();
+  });
+  it('shows the categories when a link names a category without such dishes', async () => {
+    open(`/m/demo?food=non_veg&in=${id(1)}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Non-Veg menu' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Starters/ })).toBeVisible();
   });
   it('searches inside the chosen food type and offers All when nothing is found', async () => {
     open('/m/demo?food=veg');
