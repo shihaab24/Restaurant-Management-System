@@ -16,7 +16,8 @@
 
 - Money is whole paise and is calculated only on the server.
 - Every query on business data takes a tenant. The models refuse to run without one.
-- Every change runs in `inTransaction`, with its audit entry, emails and events inside.
+- Every change runs in `inTransaction`, with its emails and events inside, and its audit entry if `AUDITED` in `audit.ts` lists it.
+- Never store what another record already holds. `housekeeping.ts` removes what nothing reads. It never touches orders, bills or days.
 - Submitted lines and bills are never edited or deleted. Things are cancelled, voided or archived beside the original.
 - Screens show success only after the server has answered.
 - Codes, tokens and secrets are never logged.

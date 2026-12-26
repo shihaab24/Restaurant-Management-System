@@ -4,7 +4,6 @@ import { inTransaction, newId, oid, type Tenant, type Tx } from '../../common/db
 import { conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
 import { checkSameRequest, type Idempotency } from '../../common/idempotency.js';
-import { audit } from '../audit/audit.js';
 import { categories, items } from '../menu/menu.models.js';
 import { outletService } from '../outlets/outlet.service.js';
 import { sessions, tickets, type LineDoc } from '../sessions/session.models.js';
@@ -100,7 +99,6 @@ export const orderService = {
         },
         tx,
       );
-      await audit(tx, s, 'order.submitted', made._id, { after: { token: made.token, lines: lines.length } });
       tx.emit('order.ticket.submitted', s.outletId, session._id, session.version);
       return { ticket: ticketDto(made), sessionId: String(session._id), replayed: false };
     });

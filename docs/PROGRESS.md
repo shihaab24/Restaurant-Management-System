@@ -30,6 +30,7 @@ All 109 rows of the team's bug sheet were checked. See `BUG_TRIAGE.md`, `IMPLEME
 - The sample file has every column, filled in.
 - A link copied from a Google or Bing results page becomes the address of the picture. A link that shows no picture now says why and what to do.
 - On the guest menu, choosing Veg, Non-Veg or All inside a category now opens the categories of that choice. Before, a category such as Veg Soups showed only "No Non-Veg dishes here".
+- The database keeps less: table sessions of earlier days, sent emails and audit entries that repeat a bill or an order are removed every hour (`backend/src/housekeeping.ts`, constitution 1.7).
 
 ## What was there at the start
 
@@ -43,7 +44,7 @@ Last run on 26 December 2026:
 |---|---|
 | `npm run check`: types, lint, format, build | Passed |
 | Shared rules (money, dates, validation) | 15 of 15 passed |
-| Server, against a real MongoDB replica set | 112 of 112 passed |
+| Server, against a real MongoDB replica set | 121 of 121 passed |
 | Screen parts | 40 of 40 passed |
 | `npm run e2e`: full flow in Chrome | 11 of 11 passed |
 | `npm run e2e`: every screen at 1440 px and 360 px | 2 of 2 passed. Pictures are in `docs/screens` |

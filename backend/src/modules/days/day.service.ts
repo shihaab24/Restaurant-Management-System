@@ -131,7 +131,6 @@ export const dayService = {
         },
         tx,
       );
-      await audit(tx, s, 'day.opened', d._id, { after: { date } });
       tx.emit('day.outlet.opened', s.outletId, d._id, d.version);
       return { day: dto(d, timezone), alreadyDone: false };
     });
@@ -164,7 +163,6 @@ export const dayService = {
         },
         tx,
       ))!;
-      await audit(tx, s, 'day.closed', d._id, { after: { date: d.date, late: closed.closedLate } });
       const { metrics, topItems } = await reportFigures(s, d.date, d.date, tx.session);
       const admins = (await memberships.inOrganization(s.organizationId, tx.session)).filter(
         (m) => m.role === 'admin' && m.status === 'active',

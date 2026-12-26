@@ -3,7 +3,6 @@ import { type api } from '@ahvanam/shared';
 import { inTransaction, oid, type Tenant, type Tx } from '../../common/db.js';
 import { conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
-import { audit } from '../audit/audit.js';
 import { sessions } from '../sessions/session.models.js';
 import { tables, type TableDoc } from './table.model.js';
 
@@ -49,7 +48,6 @@ export const tableService = {
         { ...input, status: 'active', inUse: true, groupId: null, version: 0 },
         tx,
       );
-      await audit(tx, s, 'table.created', t._id, { after: input });
       tx.emit('table.session.updated', s.outletId, t._id, t.version);
       return dto(t);
     });
@@ -59,7 +57,6 @@ export const tableService = {
       const before = await load(tx, s, id);
       if (before.inUse) await checkLabel(tx, s, input.label, id);
       const t = (await tables.update(s, { _id: before._id }, { $set: input, $inc: { version: 1 } }, tx))!;
-      await audit(tx, s, 'table.updated', t._id, { before: dto(before), after: dto(t) });
       tx.emit('table.session.updated', s.outletId, t._id, t.version);
       return dto(t);
     });
@@ -76,7 +73,6 @@ export const tableService = {
         { $set: { status, inUse: status !== 'inactive' }, $inc: { version: 1 } },
         tx,
       ))!;
-      await audit(tx, s, 'table.status_changed', t._id, { before: before.status, after: status });
       tx.emit('table.session.updated', s.outletId, t._id, t.version);
       return dto(t);
     });
@@ -93,7 +89,6 @@ export const tableService = {
         { $set: { status: 'removed', inUse: false }, $inc: { version: 1 } },
         tx,
       ))!;
-      await audit(tx, s, 'table.removed', t._id, { before: dto(before) });
       tx.emit('table.session.updated', s.outletId, t._id, t.version);
       return { ok: true as const };
     });

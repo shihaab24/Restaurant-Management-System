@@ -72,7 +72,7 @@ export const staffService = {
           role: m.role,
           status: m.status,
           outletIds: m.outletIds.map(String),
-          inviteEmail: m.status === 'invited' ? (invites.get(u.email) ?? null) : null,
+          inviteEmail: m.status === 'invited' ? (invites.get(u.email) ?? 'sent') : null,
           isYou: u._id.equals(s.actor.id),
           signedIn: presence.signedIn.has(String(u._id)),
           joined: m.status === 'active' || presence.ever.has(String(u._id)),
@@ -126,7 +126,6 @@ export const staffService = {
         organization,
         loginUrl: loginUrl(),
       });
-      await audit(tx, s, 'staff.invite_resent', m._id);
     });
     return one(s, oid(id));
   },
@@ -240,7 +239,6 @@ export const staffService = {
   async sendEmailAgain(s: Staff, id: string) {
     await inTransaction(async (tx) => {
       if (!(await failedEmails.sendAgain(s.organizationId, id, tx))) throw notFound('That email');
-      await audit(tx, s, 'email.sent_again', oid(id));
     });
     return failedEmails.list(s.organizationId);
   },
