@@ -17,11 +17,11 @@ Admin. The permission table is in §4 and `shared/src/permissions`.
 **Out:** Uploading straight from the browser to ImageKit; machine translation.
 
 ## Main and failure flows
-Choose a file or paste an address, preview, save. Files that are not photos, are too big, or point to internal addresses are refused.
+Choose a file or paste an address, preview, save. Files that are not photos or are too big are refused. A pasted address must be `https`; the browser shows it from there, and the server never opens it (constitution 1.6).
 
 ## Rules
 - The content is checked, not the file name.
-- Every redirect of a pasted address is checked again.
+- An uploaded photo is shown before a pasted address.
 - Missing Telugu falls back to English.
 - Without ImageKit keys, photos are kept on disk, in development only.
 
@@ -29,11 +29,11 @@ Choose a file or paste an address, preview, save. Files that are not photos, are
 Photo picker in the dish editor and settings. Language switch on the public menu. Each has loading, empty, error and offline states. `docs/SCREEN_MAP.md` lists the designs used.
 
 ## Data, API and events
-`POST /menu/images`, `POST /menu/images/from-url`.
+`POST /menu/images` for uploads. A pasted address is saved with the dish as `imageLink`.
 
 ## Acceptance criteria
 - Both ways to add a photo work
-- Internal addresses and non-photos are refused
+- Non-photos and addresses without `https` are refused
 - Missing Telugu shows English
 
 ## Still needed from people

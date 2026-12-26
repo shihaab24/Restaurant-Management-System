@@ -9,7 +9,7 @@ Waiters order on phones with weak signal, and everyone must see the same thing.
 An order is saved exactly once and shows on other screens within 2 seconds.
 
 ## Users and permissions
-Waiter and admin order. All see. The permission table is in §4 and `shared/src/permissions`.
+Waiter, cashier and admin order (constitution 1.6). All see. The permission table is in §4 and `shared/src/permissions`.
 
 ## Scope
 **In:** Orders, cart, choices, submit, tokens, slip, timer, live updates.
