@@ -241,6 +241,14 @@ export async function seedDemo(options: { history: boolean }): Promise<boolean> 
     priceMode: 'exclusive' as const,
     roundToRupee: true,
   };
+  await outletService.updateDetails(as('admin'), {
+    name: 'DEMO Ahvanam',
+    address: '12 Demo Street, Bangalore 560001',
+    phone: '+91 00000 00000',
+    reviewUrl: 'https://www.google.com/maps',
+    instagramUrl: 'https://www.instagram.com/instagram',
+    facebookUrl: 'https://www.facebook.com/facebook',
+  });
   await outletService.updateTax(as('admin'), { ...tax, invoicePrefix: 'DM1' });
   await outletService.addRate(as('admin'), {
     rateBp: 500,

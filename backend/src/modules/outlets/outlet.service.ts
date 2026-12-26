@@ -9,7 +9,7 @@ import { assertStoredImage } from '../../integrations/images/images.js';
 import { audit, type AuditAction } from '../audit/audit.js';
 import { usedPrefix } from '../billing/bill.models.js';
 import { organizations } from '../organizations/organization.repository.js';
-import type { OutletDoc, TaxDoc } from './outlet.model.js';
+import { socialPages, type OutletDoc, type TaxDoc } from './outlet.model.js';
 import { outlets } from './outlet.repository.js';
 
 /** The rate in force on a business date (§10: a rate change never alters issued bills). */
@@ -52,6 +52,7 @@ async function toDto(o: OutletDoc): Promise<z.input<typeof api.outlet>> {
     organizationId: String(o.organizationId),
     organizationName: org?.name ?? '',
     reviewUrl: o.reviewUrl ?? '',
+    ...socialPages(o),
     version: o.version ?? 0,
     branding: {
       logoUrl: o.branding.logoUrl,

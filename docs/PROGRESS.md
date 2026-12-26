@@ -32,20 +32,25 @@ All 109 rows of the team's bug sheet were checked. See `BUG_TRIAGE.md`, `IMPLEME
 - On the guest menu, choosing Veg, Non-Veg or All inside a category now opens the categories of that choice. Before, a category such as Veg Soups showed only "No Non-Veg dishes here".
 - The database keeps less: table sessions of earlier days, sent emails and audit entries that repeat a bill or an order are removed every hour (`backend/src/housekeeping.ts`, constitution 1.7).
 
+## 27 December 2026: Instagram and Facebook on the guest menu
+
+- The guest menu shows Google review, Instagram and Facebook side by side, at the end of the menu and in "Contact and details" (`frontend/src/features/public/Social.tsx`). A link that is empty is not shown.
+- An admin changes the two pages in Settings, Outlet details. The live outlet (`ahvanam-main`) starts with its own pages, from `outlet.model.ts`, until an admin saves something else. The database needs no change.
+
 ## What was there at the start
 
 The visual prototype (`index.html`, `assets/`, six page folders), 323 design screens and the constitution. There was no application code, no Firebase code and no spec files. The file `ahwanam-phase-1-2-spec.md` named in §23.1 was not in the project. Everything in `shared/`, `backend/`, `frontend/` and `e2e/` was written new. The prototype was kept and none of its code was reused.
 
 ## Checks
 
-Last run on 26 December 2026:
+Last run on 27 December 2026:
 
 | Check | Result |
 |---|---|
 | `npm run check`: types, lint, format, build | Passed |
 | Shared rules (money, dates, validation) | 15 of 15 passed |
-| Server, against a real MongoDB replica set | 121 of 121 passed |
-| Screen parts | 40 of 40 passed |
+| Server, against a real MongoDB replica set | 122 of 122 passed |
+| Screen parts | 41 of 41 passed |
 | `npm run e2e`: full flow in Chrome | 11 of 11 passed |
 | `npm run e2e`: every screen at 1440 px and 360 px | 2 of 2 passed. Pictures are in `docs/screens` |
 | `npm audit` | No known problems |

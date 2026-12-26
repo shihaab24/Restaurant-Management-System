@@ -129,6 +129,16 @@
   --m-fold-3: #c78f2e;
   --m-fold-4: #6d440a;
   --m-swag: #b67c25;
+  /* the marks of Google, Instagram and Facebook, in their own colours */
+  --g-red: #ea4335;
+  --g-blue: #4285f4;
+  --g-yellow: #fbbc05;
+  --g-green: #34a853;
+  --ig-1: #ffd36b;
+  --ig-2: #f9553d;
+  --ig-3: #d62f86;
+  --ig-4: #6a45d8;
+  --fb: #1877f2;
 }
 [data-theme='evening'] {
   --m-draw: #d6a648;

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +33,8 @@ const outlet = {
   address: 'Main Road, Palakollu 534260',
   phone: '+91 79812 17129',
   reviewUrl: 'https://g.page/r/ahvanam/review',
+  instagramUrl: 'https://www.instagram.com/ahvanamrestaurant',
+  facebookUrl: 'https://www.facebook.com/share/1EvCZP9RuK/',
   logoUrl: null,
   coverUrl: null,
 };
@@ -230,6 +232,34 @@ describe('the guest menu page', () => {
       'href',
       outlet.reviewUrl,
     );
+  });
+  it('shows Instagram and Facebook beside the Google review, and only the links that were filled in', async () => {
+    open(`/m/demo?food=all&in=${id(1)}`);
+    const group = await screen.findByRole('group', { name: 'Enjoyed your meal?' });
+    expect(
+      within(group)
+        .getAllByRole('link')
+        .map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')]),
+    ).toEqual([
+      ['Review us on Google', outlet.reviewUrl],
+      ['Follow us on Instagram', outlet.instagramUrl],
+      ['Follow us on Facebook', outlet.facebookUrl],
+    ]);
+    for (const a of within(group).getAllByRole('link')) {
+      expect(a).toHaveAttribute('target', '_blank');
+      expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    cleanup();
+    open('/m/demo?food=all', { ...small, outlet: { ...outlet, reviewUrl: '', facebookUrl: '' } });
+    expect(await screen.findByRole('link', { name: 'Follow us on Instagram' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Google|Facebook/ })).toBeNull();
+    cleanup();
+    open('/m/demo?food=all', {
+      ...small,
+      outlet: { ...outlet, reviewUrl: '', instagramUrl: '', facebookUrl: '' },
+    });
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('group', { name: 'Enjoyed your meal?' })).toBeNull();
   });
   it('speaks Telugu, and English where a name has no Telugu', async () => {
     setLook({ lang: 'te' });
