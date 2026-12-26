@@ -75,8 +75,7 @@ const schema = z
         fail('GMAIL_CLIENT_SECRET', 'GMAIL_CLIENT_SECRET is required outside local development');
       if (isPlaceholder(v.GMAIL_REFRESH_TOKEN))
         fail('GMAIL_REFRESH_TOKEN', 'GMAIL_REFRESH_TOKEN is required outside local development');
-      if (v.LOCAL_MAIL_URL)
-        fail('LOCAL_MAIL_URL', 'LOCAL_MAIL_URL is only allowed in local development');
+      if (v.LOCAL_MAIL_URL) fail('LOCAL_MAIL_URL', 'LOCAL_MAIL_URL is only allowed in local development');
       if (v.APP_ORIGIN.some((o) => !o.startsWith('https://')))
         fail('APP_ORIGIN', 'APP_ORIGIN must use https outside local development');
     }
