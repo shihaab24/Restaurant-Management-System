@@ -7,6 +7,7 @@ import { useOutlet } from '../../lib/auth';
 import { useAction, useOutletQuery } from '../../lib/hooks';
 import { Badge, Btn, Dialog, Failed, I, Loading, Skeleton } from '../../ui/kit';
 import { print } from '../../ui/print';
+import { toast } from '../../ui/toast';
 import { Receipt } from './Receipt';
 import { VoidDialog } from './VoidDialog';
 
@@ -16,9 +17,22 @@ export const useBill = (id: string | null) =>
 /** Counts the print on the server first, so every later copy says DUPLICATE (§10). */
 export function usePrintBill() {
   const { path, timezone } = useOutlet();
+  // A cancelled or failed print is taken back, so the first paper copy never says DUPLICATE.
+  const undo = useAction((b: Bill) => post(api.printResult, `${path}/bills/${b.id}/print/failed`), {
+    refresh: ['bill'],
+    done: () => toast('Noted. You can print it again.'),
+  });
   return useAction((b: Bill) => post(api.printResult, `${path}/bills/${b.id}/print`), {
     refresh: ['bill'],
-    done: (r, b) => print(<Receipt b={b} duplicate={r.duplicate} timezone={timezone} />),
+    done: (r, b) =>
+      print(<Receipt b={b} duplicate={r.duplicate} timezone={timezone} />, {
+        after: () =>
+          toast('Did the bill print?', {
+            slow: true,
+            action: { label: 'No, it did not', run: () => undo.mutate(b) },
+          }),
+        failed: () => undo.mutate(b),
+      }),
   });
 }
 

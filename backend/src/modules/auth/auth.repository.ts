@@ -26,6 +26,8 @@ export const users = {
       .exec(),
   create: async (data: { email: string; name: string }, session: ClientSession) =>
     (await User.create([data], { session }))[0]!.toObject() as UserDoc,
+  setEmail: (id: Id, email: string, session: ClientSession) =>
+    User.updateOne({ _id: id }, { email }, { session }).exec(),
   rename: (id: Id, name: string, session: ClientSession) =>
     User.updateOne({ _id: id }, { name }, { session }).exec(),
 };
@@ -53,6 +55,9 @@ export const memberships = {
     Membership.findOneAndUpdate({ organizationId, _id: id }, change, { returnDocument: 'after', session })
       .lean<MembershipDoc>()
       .exec(),
+  /** Only for an invite that was never used. Anyone who has signed in is deactivated instead. */
+  remove: (organizationId: Id, id: Id, session: ClientSession) =>
+    Membership.deleteOne({ organizationId, _id: id }, { session }).exec(),
   activate: (userId: Id) => Membership.updateMany({ userId, status: 'invited' }, { status: 'active' }).exec(),
 };
 
@@ -62,8 +67,7 @@ export const otps = {
    * Stores a new code only when the send limits allow it, in one atomic step, so a burst of requests cannot
    * get past them. Limits: 60 seconds between sends, 5 an hour, 10 a day (§12).
    */
-  async issue(email: string, codeHash: string): Promise<boolean> {
-    const t = now();
+  async issue(email: string, codeHash: string, t = now()): Promise<boolean> {
     const since = (ms: number) => ({
       $size: { $filter: { input: '$sentAt', cond: { $gt: ['$$this', new Date(t.getTime() - ms)] } } },
     });
@@ -121,6 +125,24 @@ export const otps = {
     );
     return saved !== null;
   },
+  /** Seconds until the limits allow another code. The same for every address, known or not. */
+  async waitSeconds(email: string): Promise<number> {
+    const t = now().getTime();
+    const doc = await OtpChallenge.findOne({ email }).lean<OtpDoc>().exec();
+    const sent = (doc?.sentAt ?? []).map((d) => d.getTime()).sort((a, b) => b - a);
+    const waits = [
+      [1, MINUTE],
+      [5, 60 * MINUTE],
+      [10, 24 * 60 * MINUTE],
+    ].map(([n, ms]) => {
+      const nth = sent[n! - 1];
+      return nth === undefined ? 0 : nth + ms! - t;
+    });
+    return Math.max(1, Math.ceil(Math.max(...waits) / 1000));
+  },
+  /** Takes back a code that could not be emailed, so it does not count towards the limits. */
+  takeBack: (email: string, codeHash: string, at: Date) =>
+    OtpChallenge.updateOne({ email, codeHash }, { $pull: { sentAt: at }, $set: { consumedAt: at } }).exec(),
   /** Counts the attempt before the code is compared. Null when there is nothing left to try. */
   attempt: (email: string) =>
     OtpChallenge.findOneAndUpdate(
@@ -145,6 +167,18 @@ export const authSessions = {
   rotate: async (id: Id, expectedCurrent: string, change: Partial<AuthSessionDoc>) =>
     (await AuthSession.updateOne({ _id: id, currentHash: expectedCurrent, revokedAt: null }, change))
       .modifiedCount === 1,
+  /** Which of these people are signed in on some device now, and which ever were. */
+  presence: async (userIds: Id[]) => {
+    const [now_, ever] = await Promise.all([
+      AuthSession.distinct('userId', {
+        userId: { $in: userIds },
+        revokedAt: null,
+        expiresAt: { $gt: now() },
+      }).exec(),
+      AuthSession.distinct('userId', { userId: { $in: userIds } }).exec(),
+    ]);
+    return { signedIn: new Set(now_.map(String)), ever: new Set(ever.map(String)) };
+  },
   revoke: async (id: Id | string) =>
     (await AuthSession.updateOne({ _id: id, revokedAt: null }, { revokedAt: now() })).modifiedCount === 1,
   revokeUser: (userId: Id, session?: ClientSession) =>

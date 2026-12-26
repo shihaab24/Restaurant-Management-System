@@ -183,18 +183,28 @@ test('a wrong bill is voided and replaced by a corrected one', async () => {
     .toBe(true);
 });
 
-test('a guest reads the menu without signing in, in Telugu too', async ({ browser }) => {
+test('a guest goes from the chef to a dish without signing in, in Telugu too', async ({ browser }) => {
   const guest = await (await browser.newContext({ viewport: { width: 360, height: 760 } })).newPage();
   await guest.goto('/m/demo-ahvanam');
+  await expect(guest).toHaveTitle(/Demo|DEMO/);
+  await expect(guest.getByRole('heading', { name: 'What would you like to explore?' })).toBeVisible();
+  await guest.getByRole('button', { name: 'Veg menu', exact: true }).click();
+  await expect(guest.getByRole('heading', { name: 'Veg menu' })).toBeVisible();
+  await guest.getByRole('button', { name: /^Breads/ }).click();
   await expect(guest.getByRole('heading', { name: 'Demo Butter Naan' })).toBeVisible();
   await guest.getByRole('button', { name: 'తెలుగు' }).click();
   await expect(guest.getByRole('heading', { name: 'డెమో బటర్ నాన్' })).toBeVisible();
-  await expect(guest.getByRole('heading', { name: 'Demo Palak Dal' })).toBeVisible(); // no Telugu name, so English
+  // No Telugu name was typed for this one, so it stays in English. A Telugu search still works.
+  await guest.getByRole('searchbox').fill('palak');
+  await expect(guest.getByRole('heading', { name: 'Demo Palak Dal' })).toBeVisible();
+  await guest.getByRole('searchbox').fill('నాన్');
+  await expect(guest.getByRole('heading', { name: 'డెమో బటర్ నాన్' })).toBeVisible();
+
   await admin.goto('/menu?q=Butter');
   await admin.getByRole('switch', { name: 'Demo Butter Naan is visible' }).click();
   await expect(admin.getByText('Demo Butter Naan is hidden from guests and new orders')).toBeVisible();
   await guest.reload();
-  await expect(guest.getByRole('heading', { name: 'డెమో కార్న్ పెప్పర్ ఫ్రై' })).toBeVisible();
+  await expect(guest.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(guest.getByRole('heading', { name: 'డెమో బటర్ నాన్' })).toHaveCount(0);
   await admin.getByRole('switch', { name: 'Demo Butter Naan is visible' }).click();
   await guest.context().close();
@@ -220,7 +230,7 @@ test('the day closes once, and the summary matches the bills', async () => {
 });
 
 test('signing out ends the session', async () => {
-  await cashier.getByRole('button', { name: /^Account menu/ }).click();
+  await cashier.getByRole('button', { name: /account menu$/ }).click();
   await cashier.getByRole('button', { name: 'Sign out' }).click();
   const box = cashier.getByRole('dialog').or(cashier.getByRole('alertdialog'));
   await box

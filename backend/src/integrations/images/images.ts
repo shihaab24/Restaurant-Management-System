@@ -6,8 +6,8 @@ import sharp, { type OutputInfo } from 'sharp';
 import { env, isPlaceholder } from '../../config/env.js';
 import { AppError } from '../../common/errors.js';
 import { logger } from '../../common/logger.js';
-import { fetchImage } from './fetch-image.js';
 
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MEDIA_PATH = '/api/v1/media';
 export const mediaFolder = (): string => resolve(process.env.MEDIA_DIR ?? '.data/media');
 /** ImageKit when it has real keys. Otherwise files go on this computer, which env.ts allows only in development. */
@@ -36,7 +36,7 @@ async function store(name: string, data: Buffer): Promise<string> {
   }
 }
 
-/** Uploads and links go through the same checks (§7). Re-encoding drops all metadata. */
+/** Every upload is checked by reading it (§7). Re-encoding drops all metadata. */
 export async function saveImage(input: Buffer): Promise<{ url: string; width: number; height: number }> {
   const notImage = () => new AppError(400, 'NOT_AN_IMAGE', 'Use a JPEG, PNG or WebP photo');
   let out: { data: Buffer; info: OutputInfo };
@@ -58,12 +58,13 @@ export async function saveImage(input: Buffer): Promise<{ url: string; width: nu
     height: out.info.height,
   };
 }
-export const importImage = async (url: string) => saveImage(await fetchImage(url));
-
-/** Menus may only point at photos that came through saveImage. */
+/**
+ * An uploaded photo can only be one that came through saveImage. A photo on another website is kept in
+ * its own field and is never fetched by the server.
+ */
 export function assertStoredImage(url: string | null): void {
   if (url === null || /^\/api\/v1\/media\/[\w-]+\.webp$/.test(url)) return;
   const base = env().IMAGEKIT_URL_ENDPOINT.replace(/\/$/, '');
   if (base && url.startsWith(`${base}/`)) return;
-  throw new AppError(400, 'BAD_IMAGE', 'Upload the photo, or import it from a link, first');
+  throw new AppError(400, 'BAD_IMAGE', 'Upload the photo first, or use its link');
 }

@@ -6,8 +6,8 @@ const r = createRoutes('/api/v1/outlets/{outletId}/days');
 export const dayRoutes = r.router;
 r.outlet(
   'day.manage',
-  { method: 'get', path: '/', summary: 'Recent business days', response: api.dayList },
-  (c) => dayService.list(c.staff),
+  { method: 'get', path: '/', summary: 'Business days', query: api.dayQuery, response: api.dayList },
+  (c) => dayService.list(c.staff, c.query.before),
 );
 r.outlet(
   'floor.view',

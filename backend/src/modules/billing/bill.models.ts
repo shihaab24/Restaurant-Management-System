@@ -34,6 +34,8 @@ export interface BillDoc extends Tenant {
   status: 'issued' | 'void';
   issuedAt: Date;
   issuedBy: Actor;
+  /** When the first bill of this sale was issued. Set on corrected bills only. */
+  soldAt?: Date | null;
   startedAt: Date;
   tables: string[];
   tokens: string[];
@@ -73,6 +75,7 @@ const schema = new Schema<BillDoc>(
     status: { type: String, enum: ['issued', 'void'], required: true },
     issuedAt: { type: Date, required: true },
     issuedBy: actorSchema,
+    soldAt: { type: Date, default: null },
     startedAt: { type: Date, required: true },
     tables: [String],
     tokens: [String],
@@ -126,12 +129,17 @@ schema.index(
   { unique: true, partialFilterExpression: { status: 'issued' }, name: 'one_live_bill' },
 );
 schema.index({ outletId: 1, issuedAt: -1, _id: -1 });
+schema.index({ outletId: 1, status: 1, businessDate: 1, totalPaise: 1 });
+schema.index({ outletId: 1, tables: 1, issuedAt: -1 });
 schema.index({ organizationId: 1, businessDate: 1 });
 export const Bill = model<BillDoc>('Bill', schema);
 export const bills = {
   ...tenantRepository(Bill),
   aggregate: <T>(stages: PipelineStage[]) => Bill.aggregate<T>(stages).exec(),
 };
+/** True when this outlet ever issued a bill with this number prefix. */
+export const usedPrefix = async (t: Tenant, prefix: string, tx: Tx): Promise<boolean> =>
+  (await bills.findOne(t, { invoiceNumber: { $gte: `${prefix}/`, $lt: `${prefix}0` } }, tx)) !== null;
 
 interface CounterDoc {
   outletId: Id;

@@ -10,8 +10,12 @@ import { toast } from '../../ui/toast';
 
 type State = z.output<typeof api.dayState>;
 const NAMES = { open: 'Open today', close: 'Close the day', reopen: 'Reopen the day' };
+const shortDate = (d: string) => formatBusinessDate(d, { day: 'numeric', month: 'short' });
 
-export function DayButton({ what, day }: { what: 'open' | 'close' | 'reopen'; day: State }) {
+/** "next" is for a forgotten day: it closes that day and opens today in one go. */
+export function DayButton({ what: asked, day }: { what: 'open' | 'close' | 'reopen' | 'next'; day: State }) {
+  const next = asked === 'next';
+  const what = next ? 'close' : asked;
   const { path, timezone } = useOutlet();
   const [asking, setAsking] = useState(false);
   const floor = useFloor();
@@ -19,12 +23,14 @@ export function DayButton({ what, day }: { what: 'open' | 'close' | 'reopen'; da
   const id = (what === 'close' ? day.current : day.latest)?.id;
   const busyTables = floor.data?.tables.filter((t) => t.session).length ?? 0;
   const run = useAction(
-    (reason: string) =>
-      post(
+    async (reason: string) => {
+      const r = await post(
         api.dayAction,
         `${path}/days${what === 'open' ? '/open' : `/${id}/${what}`}`,
         what === 'reopen' ? { reason } : undefined,
-      ),
+      );
+      return next ? post(api.dayAction, `${path}/days/open`) : r;
+    },
     {
       refresh: ['floor', 'days', 'report'],
       done: ({ day: d, alreadyDone }) => {
@@ -38,6 +44,7 @@ export function DayButton({ what, day }: { what: 'open' | 'close' | 'reopen'; da
     },
   );
   const date = formatBusinessDate(target, { weekday: 'long', day: 'numeric', month: 'long' });
+  const name = next ? `Close ${shortDate(target)} and open today` : NAMES[what];
   return (
     <>
       <Btn
@@ -45,12 +52,12 @@ export function DayButton({ what, day }: { what: 'open' | 'close' | 'reopen'; da
         icon={{ open: SunHorizon, close: LockKey, reopen: ArrowCounterClockwise }[what]}
         onClick={() => setAsking(true)}
       >
-        {NAMES[what]}
+        {name}
       </Btn>
       {asking && (
         <Confirm
-          title={`${NAMES[what]}?`}
-          action={NAMES[what]}
+          title={`${name}?`}
+          action={next ? 'Close and open today' : name}
           busy={run.isPending}
           reason={what === 'reopen' ? 'Reason for reopening' : undefined}
           onClose={() => setAsking(false)}
@@ -66,7 +73,7 @@ export function DayButton({ what, day }: { what: 'open' | 'close' | 'reopen'; da
             <>
               <p>
                 <b>{date}</b> ends for everyone. No orders or bills can be added after this, and the admins
-                get the daily summary by email.
+                get the daily summary by email.{next && ' Then today opens, so new guests can be seated.'}
               </p>
               {busyTables > 0 && (
                 <div className="note bad">

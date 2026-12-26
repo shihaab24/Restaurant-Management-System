@@ -8,12 +8,18 @@ import {
   businessDate,
   email,
   fssai,
+  GST_RATES_BP,
   gstin,
   httpsUrl,
+  MAX_LINK,
+  nameKey,
   objectId,
+  optionalPhone,
   optionalText,
   otpCode,
   paise,
+  postalAddress,
+  properName,
   quantity,
   reason,
   tableLabel,
@@ -37,7 +43,8 @@ export const ok = z.object({ ok: z.literal(true) });
 
 /* ---------- authentication ---------- */
 export const otpRequest = z.strictObject({ email });
-export const otpRequested = z.object({ resendInSeconds: z.number() });
+export const emailStatus = z.object({ emailWorking: z.boolean() });
+export const otpRequested = emailStatus.extend({ resendInSeconds: z.number() });
 export const otpVerify = z.strictObject({ email, code: otpCode });
 export const accessToken = z.object({ accessToken: z.string(), expiresInSeconds: z.number() });
 export const me = z.object({
@@ -60,14 +67,29 @@ export type Me = z.infer<typeof me>;
 export type OutletAccess = Me['outlets'][number];
 
 /* ---------- outlets ---------- */
+/** The version the screen was showing. A save is refused when someone else has saved since then. */
+const seenVersion = z.number().int().min(0).optional();
+const GOOGLE_LINK =
+  /^https:\/\/(((www|maps|search|local)\.)?google\.(com|co\.in)|maps\.app\.goo\.gl|goo\.gl|g\.page|g\.co)([/?]|$)/i;
+const googleLink = z.union([
+  z.literal(''),
+  httpsUrl.refine((v) => GOOGLE_LINK.test(v), 'Use the review link that Google gives you'),
+]);
+/** A picture kept by this system, as the upload answered it. */
+const storedPhoto = z.string().max(MAX_LINK).nullable();
+/** A picture on another website, shown straight from there. */
+const photoLink = httpsUrl.nullable().default(null);
 export const outletDetails = z.strictObject({
-  name: text(60, 'Name'),
-  address: text(240, 'Address'),
-  phone: optionalText(20),
+  name: properName(60, 'Name'),
+  address: postalAddress,
+  phone: optionalPhone,
+  /** Where guests can leave a Google review (§9). Empty hides the button. */
+  reviewUrl: googleLink.default(''),
+  expectedVersion: seenVersion,
 });
 export const taxSettings = z.strictObject({
-  legalName: text(100, 'Legal name'),
-  address: text(240, 'Address'),
+  legalName: properName(100, 'Legal name'),
+  address: postalAddress,
   gstin,
   fssai,
   scheme: z.literal('gst_regular'),
@@ -78,19 +100,23 @@ export const taxSettings = z.strictObject({
     .trim()
     .toUpperCase()
     .regex(/^[A-Z0-9]{1,3}$/, 'Use 1 to 3 letters or numbers'),
+  expectedVersion: seenVersion,
 });
 export const taxRate = z.strictObject({
-  rateBp: z
-    .number()
-    .int()
-    .min(0)
-    .max(4000)
-    .refine((v) => v % 2 === 0, 'The rate must split evenly into CGST and SGST'),
+  rateBp: z.number({ error: 'Enter a GST rate' }).refine((v) => GST_RATES_BP.some((x) => x === v), {
+    message: `Choose a GST rate: ${GST_RATES_BP.map((x) => `${x / 100}%`).join(', ')}`,
+  }),
   effectiveFrom: businessDate,
+  /** Needed when a rate already starts on that date. */
+  replace: z.boolean().default(false),
 });
+export const taxRateRemoval = z.strictObject({ effectiveFrom: businessDate });
 export const branding = z.strictObject({
-  logoUrl: z.string().max(2000).nullable(),
-  coverUrl: z.string().max(2000).nullable(),
+  logoUrl: storedPhoto,
+  coverUrl: storedPhoto,
+  logoLink: photoLink,
+  coverLink: photoLink,
+  expectedVersion: seenVersion,
 });
 export const outlet = z.object({
   id,
@@ -102,7 +128,14 @@ export const outlet = z.object({
   timezone: z.string(),
   address: z.string(),
   phone: z.string(),
-  branding: z.object({ logoUrl: z.string().nullable(), coverUrl: z.string().nullable() }),
+  reviewUrl: z.string(),
+  version: z.number(),
+  branding: z.object({
+    logoUrl: z.string().nullable(),
+    coverUrl: z.string().nullable(),
+    logoLink: z.string().nullable(),
+    coverLink: z.string().nullable(),
+  }),
   tax: z.object({
     legalName: z.string(),
     address: z.string(),
@@ -131,6 +164,8 @@ export const inviteStaff = z
 export const updateStaff = z
   .strictObject({ name: text(50, 'Name'), role: roleSchema, outletIds })
   .refine(needsOutlet, outletMessage);
+/** Only for someone who has not signed in yet. */
+export const inviteEmail = z.strictObject({ email });
 export const staffMember = z.object({
   id,
   userId: id,
@@ -141,12 +176,25 @@ export const staffMember = z.object({
   outletIds: z.array(id),
   inviteEmail: z.enum(['pending', 'sent', 'failed', 'blocked']).nullable(),
   isYou: z.boolean(),
+  /** Signed in on at least one device right now. */
+  signedIn: z.boolean(),
+  /** Has signed in at least once, so the email address is settled. */
+  joined: z.boolean(),
 });
 export const staffList = z.object({ staff: z.array(staffMember) });
 export type StaffMember = z.infer<typeof staffMember>;
 
+/* ---------- emails that did not arrive ---------- */
+export const failedEmails = z.object({
+  emails: z.array(z.object({ id, about: z.string(), to: z.string(), at: iso })),
+});
+export type FailedEmail = z.infer<typeof failedEmails>['emails'][number];
+
 /* ---------- menu ---------- */
-export const DIETS = ['veg', 'non_veg', 'egg'] as const;
+/** Egg counts as non-veg. Dishes saved as 'egg' before that decision are read as non-veg. */
+export const DIETS = ['veg', 'non_veg'] as const;
+export type Diet = (typeof DIETS)[number];
+export const dietOf = (stored: string): Diet => (stored === 'veg' ? 'veg' : 'non_veg');
 export const ITEM_STATES = ['visible', 'hidden', 'archived'] as const;
 const names = (max: number) => z.strictObject({ en: text(max, 'Name'), te: optionalText(max) });
 const words = z.object({ en: z.string(), te: z.string() });
@@ -159,13 +207,15 @@ export const itemInput = z
     description: z.strictObject({ en: optionalText(240), te: optionalText(240) }),
     categoryId: objectId,
     diet: z.enum(DIETS),
-    imageUrl: z.string().max(2000).nullable(),
+    imageUrl: storedPhoto,
+    imageLink: photoLink,
     displayOrder: z.number().int().min(0).max(9999).default(0),
     /** null: one price. Otherwise a required choice, such as a portion or a flavour. */
     choiceLabel: names(30).nullable(),
     pricePaise: paise.nullable(),
     options: z.array(optionInput).max(20),
     addOns: z.array(optionInput).max(30),
+    expectedVersion: seenVersion,
   })
   .superRefine((v, ctx) => {
     if (v.choiceLabel) {
@@ -180,7 +230,7 @@ export const itemInput = z
     for (const key of ['options', 'addOns'] as const) {
       const seen = new Set<string>();
       v[key].forEach((o, i) => {
-        const k = o.name.en.toLowerCase();
+        const k = nameKey(o.name.en);
         if (seen.has(k))
           ctx.addIssue({ code: 'custom', path: [key, i, 'name', 'en'], message: 'Used twice' });
         seen.add(k);
@@ -189,7 +239,13 @@ export const itemInput = z
   });
 export type ItemInput = z.infer<typeof itemInput>;
 export const itemState = z.strictObject({ state: z.enum(ITEM_STATES) });
-export const category = z.object({ id, name: words, order: z.number(), itemCount: z.number() });
+export const category = z.object({
+  id,
+  name: words,
+  order: z.number(),
+  itemCount: z.number(),
+  archivedCount: z.number(),
+});
 export const menuItem = z.object({
   id,
   categoryId: id,
@@ -197,7 +253,9 @@ export const menuItem = z.object({
   description: words,
   diet: z.enum(DIETS),
   imageUrl: z.string().nullable(),
+  imageLink: z.string().nullable(),
   displayOrder: z.number(),
+  version: z.number(),
   state: z.enum(ITEM_STATES),
   choiceLabel: words.nullable(),
   pricePaise: z.number().nullable(),
@@ -208,16 +266,22 @@ export const menu = z.object({ categories: z.array(category), items: z.array(men
 export type Menu = z.infer<typeof menu>;
 export type MenuItem = z.infer<typeof menuItem>;
 export type Category = z.infer<typeof category>;
-export const imageFromUrl = z.strictObject({ url: httpsUrl });
 export const image = z.object({ url: z.string(), width: z.number(), height: z.number() });
 export const copyMenu = z.strictObject({ fromOutletId: objectId });
-export const copyResult = z.object({ categories: z.number(), items: z.number(), skipped: z.number() });
+export const copyResult = z.object({
+  categories: z.number(),
+  items: z.number(),
+  skipped: z.number(),
+  archived: z.number(),
+});
 export const importMenu = z.strictObject({ csv: z.string().min(1).max(1_000_000), dryRun: z.boolean() });
 export const importResult = z.object({
   dryRun: z.boolean(),
   rows: z.array(
     z.object({
       action: z.enum(['create', 'update', 'unchanged']),
+      /** The dish it matches is archived, and stays archived. */
+      archived: z.boolean(),
       category: z.string(),
       name: z.string(),
       telugu: z.string(),
@@ -227,11 +291,30 @@ export const importResult = z.object({
     }),
   ),
   problems: z.array(z.object({ line: z.number(), message: z.string() })),
+  /** Worth knowing before saving, but no reason to refuse the file. */
+  notes: z.array(z.string()),
   counts: z.object({ create: z.number(), update: z.number(), unchanged: z.number() }),
 });
 export type ImportResult = z.infer<typeof importResult>;
+/** Dishes such as "Soup", "Soup (1/2)" and "Soup (2/4)" that are really portions of one dish. */
+export const portionGroups = z.object({
+  groups: z.array(
+    z.object({
+      itemId: id,
+      name: z.string(),
+      category: z.string(),
+      portions: z.array(
+        z.object({ itemId: id, name: z.string(), label: z.string(), pricePaise: z.number() }),
+      ),
+    }),
+  ),
+});
+export type PortionGroups = z.infer<typeof portionGroups>;
+export const joinPortions = z.strictObject({ itemIds: z.array(objectId).min(1, 'Choose a dish').max(300) });
+export const joinResult = z.object({ dishes: z.number(), archived: z.number() });
 export const publicMenu = z.object({
   outlet: z.object({
+    reviewUrl: z.string(),
     name: z.string(),
     address: z.string(),
     phone: z.string(),
@@ -239,7 +322,11 @@ export const publicMenu = z.object({
     coverUrl: z.string().nullable(),
   }),
   categories: z.array(z.object({ id, name: words })),
-  items: z.array(menuItem.omit({ state: true, displayOrder: true })),
+  items: z.array(
+    menuItem
+      .omit({ state: true, displayOrder: true, version: true, imageUrl: true, imageLink: true })
+      .extend({ photoUrl: z.string().nullable() }),
+  ),
 });
 export type PublicMenu = z.infer<typeof publicMenu>;
 
@@ -258,7 +345,8 @@ export const day = z.object({
 export type Day = z.infer<typeof day>;
 export const dayState = z.object({ today: z.string(), current: day.nullable(), latest: day.nullable() });
 export const dayAction = z.object({ day, alreadyDone: z.boolean() });
-export const dayList = z.object({ days: z.array(day) });
+export const dayQuery = z.strictObject({ before: businessDate.optional() });
+export const dayList = z.object({ days: z.array(day), older: z.boolean() });
 export const withReason = z.strictObject({ reason });
 
 /* ---------- tables, sessions, orders ---------- */
@@ -303,10 +391,14 @@ export const cartLine = z.strictObject({
     .refine((v) => new Set(v).size === v.length, 'An add-on is listed twice'),
   quantity,
 });
+export const MAX_LINES = 60;
 export const submitTicket = z.strictObject({
   /** The party the waiter was serving, or null for a new party. */
   expectedSessionId: objectId.nullable(),
-  lines: z.array(cartLine).min(1, 'The cart is empty').max(60),
+  lines: z
+    .array(cartLine)
+    .min(1, 'The cart is empty')
+    .max(MAX_LINES, `Send at most ${MAX_LINES} different dishes at once. Send this order in two parts.`),
 });
 export type SubmitTicket = z.infer<typeof submitTicket>;
 const pricedName = z.object({ name: z.string(), pricePaise: z.number() });
@@ -349,6 +441,11 @@ export const cancelLine = z.strictObject({
   expectedVersion: z.number().int(),
 });
 export const expectedVersion = z.strictObject({ expectedVersion: z.number().int() });
+export const issueBill = z.strictObject({
+  expectedVersion: z.number().int(),
+  /** The total on the cashier's screen. A bill is never issued for another amount. */
+  expectedTotalPaise: z.number().int().optional(),
+});
 
 /* ---------- billing ---------- */
 const totals = {
@@ -449,6 +546,8 @@ export const printResult = z.object({ duplicate: z.boolean(), printCount: z.numb
 const moneyQuery = z.coerce.number().int().min(0).max(1e12);
 export const billQuery = z.strictObject({
   q: z.string().trim().max(60).optional(),
+  /** One table, exactly. */
+  table: tableLabel.optional(),
   from: businessDate.optional(),
   to: businessDate.optional(),
   status: z.enum(['issued', 'void']).optional(),
@@ -472,7 +571,7 @@ export type BillSummary = z.infer<typeof billSummary>;
 export const billList = z.object({
   bills: z.array(billSummary),
   nextCursor: z.string().nullable(),
-  counts: z.object({ all: z.number(), issued: z.number(), void: z.number(), withCancelled: z.number() }),
+  counts: z.object({ all: z.number(), issued: z.number(), void: z.number() }),
 });
 
 /* ---------- reports ---------- */
@@ -506,7 +605,7 @@ export const report = z.object({
       billCount: z.number(),
     }),
   ),
-  topItems: z.array(z.object({ name: z.string(), quantity: z.number() })),
+  topItems: z.array(z.object({ id, name: z.string(), quantity: z.number() })),
   categories: z.array(z.object({ name: z.string(), amountPaise: z.number() })),
 });
 export type Report = z.infer<typeof report>;

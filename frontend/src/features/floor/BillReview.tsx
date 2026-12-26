@@ -77,14 +77,22 @@ export function BillReview({
   const [key, setKey] = useState(newKey);
   const [error, setError] = useState('');
   if (p && !seen) setSeen(p);
-  const changed = !!p && !!seen && p.version !== seen.version;
+  const changed = !!p && !!seen && (p.version !== seen.version || p.totalPaise !== seen.totalPaise);
+  /** The dishes are the same, so the tax settings must have changed. */
+  const taxOnly = changed && p.version === seen.version;
   const issue = useAction(
-    (v: number) => post(api.bill, `${path}/sessions/${session.id}/bills`, { expectedVersion: v }, key),
+    (v: BillPreview) =>
+      post(
+        api.bill,
+        `${path}/sessions/${session.id}/bills`,
+        { expectedVersion: v.version, expectedTotalPaise: v.totalPaise },
+        key,
+      ),
     {
       refresh: ['floor', 'session', 'bills', 'report'],
       done: onIssued,
       failed: (e) => {
-        if (e instanceof ApiError && e.code === 'SESSION_CHANGED') {
+        if (e instanceof ApiError && (e.code === 'SESSION_CHANGED' || e.code === 'TOTAL_CHANGED')) {
           setKey(newKey()); // nothing was saved for the old version
           void q.refetch();
         }
@@ -110,8 +118,18 @@ export function BillReview({
           <div className="note" role="alert">
             <I of={WarningCircle} />
             <div>
-              <b>The order changed while you were looking.</b> New or changed items are marked. Check the new
-              total.
+              {taxOnly ? (
+                <>
+                  <b>The GST settings changed, so the total is different.</b> It was{' '}
+                  {formatPaise(seen.totalPaise)} and is now {formatPaise(p.totalPaise)}. Tell the guest before
+                  you make the bill.
+                </>
+              ) : (
+                <>
+                  <b>The order changed while you were looking.</b> New or changed items are marked. Check the
+                  new total.
+                </>
+              )}
             </div>
             <Btn
               small
@@ -194,7 +212,7 @@ export function BillReview({
           icon={Receipt}
           disabled={!seen || changed}
           busy={issue.isPending}
-          onClick={() => seen && issue.mutate(seen.version)}
+          onClick={() => seen && issue.mutate(seen)}
         >
           Generate bill
         </Btn>

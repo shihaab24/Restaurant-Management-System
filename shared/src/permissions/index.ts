@@ -26,6 +26,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 const WAITER: Permission[] = ['floor.view', 'order.submit', 'table.merge', 'ticket.print'];
 const CASHIER: Permission[] = [
   'floor.view',
+  'order.submit',
   'table.merge',
   'ticket.print',
   'order.cancel',

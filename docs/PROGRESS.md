@@ -2,7 +2,7 @@
 
 Read this first when picking up the work. Rules are in `specs/constitution.md`, and open decisions in `docs/decisions/open-questions.md`.
 
-**Where things are:** specs 001 to 013 are built and waiting for human review. 014 (pilot) and 015 (next outlet) have not started. Nothing is deployed.
+**Where things are:** specs 001 to 013 are built and waiting for human review. 014 (pilot) and 015 (next outlet) have not started. An earlier version runs on Render.
 
 | Spec | Built | Server tests | Browser tests | Waiting for |
 |---|---|---|---|---|
@@ -20,31 +20,35 @@ Read this first when picking up the work. Rules are in `specs/constitution.md`, 
 | 012 History and voids | Yes | Yes | Yes | Review |
 | 013 Statistics and summary | Yes | Yes | Yes | Review |
 
+## 26 December 2026: the bug sheet and the new customer menu
+
+All 109 rows of the team's bug sheet were checked. See `BUG_TRIAGE.md`, `IMPLEMENTATION_REPORT.md` and `MENU_REDESIGN_REPORT.md` in the main folder. The work is on the branch `feat/ahwanam-bugfixes-and-menu-redesign` and waits for review. Constitution 1.6 lists the rules that changed.
+
 ## What was there at the start
 
 The visual prototype (`index.html`, `assets/`, six page folders), 323 design screens and the constitution. There was no application code, no Firebase code and no spec files. The file `ahwanam-phase-1-2-spec.md` named in §23.1 was not in the project. Everything in `shared/`, `backend/`, `frontend/` and `e2e/` was written new. The prototype was kept and none of its code was reused.
 
 ## Checks
 
-Last run on 23 December 2026, on the finished code:
+Last run on 26 December 2026:
 
 | Check | Result |
 |---|---|
 | `npm run check`: types, lint, format, build | Passed |
-| Shared rules (money, dates, validation) | 13 of 13 passed |
-| Server, against a real MongoDB replica set | 69 of 69 passed |
-| Screen parts | 12 of 12 passed |
+| Shared rules (money, dates, validation) | 14 of 14 passed |
+| Server, against a real MongoDB replica set | 109 of 109 passed |
+| Screen parts | 35 of 35 passed |
 | `npm run e2e`: full flow in Chrome | 11 of 11 passed |
 | `npm run e2e`: every screen at 1440 px and 360 px | 2 of 2 passed. Pictures are in `docs/screens` |
 | `npm audit` | No known problems |
-| README steps on a clean copy | Installed, set up and started (Node 26, macOS) |
+| README steps on a clean copy (23 December) | Installed, set up and started (Node 26, macOS) |
 
 `docs/SCREEN_MAP.md` lists which design each screen came from.
 
 ## Not checked
 
 - Node 22 and 24. Everything was run on Node 26.
-- `docker-compose.yml` and the GitHub checks in `.github/workflows/ci.yml`: Docker is not installed on the build computer, and the project is not on GitHub yet.
+- `docker-compose.yml` and the GitHub checks in `.github/workflows/ci.yml`: Docker is not installed on the build computer, and the GitHub checks run after a push.
 - ImageKit, Gmail and MongoDB Atlas: no real keys. The app was tested with the local photo store, inbox and database.
 - A real 80 mm printer, real phones, 4G speed, and heavy load.
 - Screen readers. Names, focus and keyboard use were built in, but no person has tested them.

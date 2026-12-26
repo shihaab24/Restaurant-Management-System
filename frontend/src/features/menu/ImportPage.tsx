@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, formatPaise, type ImportResult } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
-import { post } from '../../lib/api';
+import { call, isOffline } from '../../lib/api';
 import { useOutlet } from '../../lib/auth';
 import { plural, useAction } from '../../lib/hooks';
 import { Badge, Btn, Empty, I } from '../../ui/kit';
@@ -26,10 +26,19 @@ export function ImportPage() {
   const go = useNavigate();
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
+  /** Set when no answer came back, so nobody knows yet whether the dishes were saved. */
+  const [unsure, setUnsure] = useState(false);
   const run = useAction(
-    (a: { csv: string; dryRun: boolean }) => post(api.importResult, `${path}/menu/import`, a),
+    (body: { csv: string; dryRun: boolean }) =>
+      call(api.importResult, `${path}/menu/import`, { method: 'POST', body, waitMs: 180_000 }),
     {
+      failed: (e, a) => {
+        if (a.dryRun || !isOffline(e)) return false;
+        setUnsure(true);
+        return true;
+      },
       done: (r) => {
+        setUnsure(false);
         if (r.dryRun) return setResult(r);
         toast(`${plural(r.counts.create, 'dish', 'dishes')} added, ${r.counts.update} changed`);
         void go('/menu');
@@ -43,6 +52,7 @@ export function ImportPage() {
     const csv = await f.text();
     setFile({ name: f.name, csv });
     setResult(null);
+    setUnsure(false);
     run.mutate({ csv, dryRun: true });
   };
   const changes = result ? result.counts.create + result.counts.update : 0;
@@ -87,6 +97,22 @@ export function ImportPage() {
         </section>
       ) : (
         <>
+          {unsure && (
+            <section className="note bad" role="alert">
+              <div>
+                <b>The answer from the server did not arrive, so we do not know if the dishes were saved.</b>{' '}
+                Check it now. Nothing is ever added twice, so saving again is safe too.
+              </div>
+              <Btn busy={run.isPending} onClick={() => file && run.mutate({ csv: file.csv, dryRun: true })}>
+                Check what was saved
+              </Btn>
+            </section>
+          )}
+          {result.notes.map((n) => (
+            <section className="note" key={n} role="status">
+              <div>{n}</div>
+            </section>
+          ))}
           {result.problems.length > 0 ? (
             <section className="note bad" role="alert">
               <div>
@@ -111,6 +137,7 @@ export function ImportPage() {
                   same.
                 </b>{' '}
                 Dishes that are missing from the file stay on the menu.
+                {run.isPending && ' Saving a long menu can take a minute. Keep this page open.'}
               </div>
               <Btn
                 look="primary"
@@ -143,6 +170,7 @@ export function ImportPage() {
                   <tr key={`${r.category}/${r.name}`} style={{ cursor: 'default' }}>
                     <td>
                       <Badge tone={ACTION[r.action][1]}>{ACTION[r.action][0]}</Badge>
+                      {r.archived && <small style={{ display: 'block' }}>Archived here</small>}
                     </td>
                     <td>
                       <b>{r.name}</b>
@@ -153,9 +181,7 @@ export function ImportPage() {
                       )}
                     </td>
                     <td className="soft">{r.category}</td>
-                    <td className="soft">
-                      {{ veg: 'Veg', non_veg: 'Non-veg', egg: 'Egg' }[r.diet] ?? r.diet}
-                    </td>
+                    <td className="soft">{{ veg: 'Veg', non_veg: 'Non-veg' }[r.diet] ?? r.diet}</td>
                     <td className="r mono">
                       {r.prices.map((p) => (
                         <div key={p.name}>

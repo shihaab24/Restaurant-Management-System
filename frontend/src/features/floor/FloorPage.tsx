@@ -78,13 +78,13 @@ export function FloorPage() {
               <section className="note" role="status">
                 <I of={Clock} />
                 <div>
-                  <b>{formatBusinessDate(day.current.date)} was never closed.</b> New parties cannot start
-                  until it is.{' '}
-                  {can('day.manage')
-                    ? 'Bill or release the open tables first.'
-                    : 'Ask a cashier to close it.'}
+                  <b>{formatBusinessDate(day.current.date)} was not closed.</b> Guests who are already seated
+                  can be served and billed. New parties cannot start until the day is closed.{' '}
+                  {!can('day.manage')
+                    ? 'Ask a cashier or admin to close it.'
+                    : tables.some((t) => t.session) && 'Bill or release the open tables first.'}
                 </div>
-                {can('day.manage') && <DayButton what="close" day={day} />}
+                {can('day.manage') && <DayButton what="next" day={day} />}
               </section>
             )
           )}
@@ -172,7 +172,7 @@ function Card({ t, onOpen }: { t: FloorTable; onOpen: () => void }) {
     <button type="button" className={`card table-card tone-${t.state}`} onClick={onOpen}>
       <header>
         <div className="row">
-          <h3>{t.label}</h3>
+          <h2>{t.label}</h2>
           <Badge tone={s.tone} dot>
             {s.label}
           </Badge>

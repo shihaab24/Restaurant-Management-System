@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { logger } from './common/logger.js';
 import { env } from './config/env.js';
 import { connectDatabase } from './database.js';
+import { startDayReminder } from './modules/days/day.service.js';
 import { startNotificationWorker } from './modules/notifications/notifications.js';
 import { attachSockets } from './realtime/socket.js';
 
@@ -13,9 +14,11 @@ async function main() {
   await connectDatabase(MONGODB_URI);
   const io = attachSockets(http);
   const stopWorker = startNotificationWorker();
+  const stopReminder = startDayReminder();
   http.listen(PORT, () => logger.info(`API listening on port ${PORT}`));
   const stop = () => {
     stopWorker();
+    stopReminder();
     void io
       .close()
       .then(() => mongoose.disconnect())

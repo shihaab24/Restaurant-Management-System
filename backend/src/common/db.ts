@@ -115,6 +115,30 @@ export function tenantRepository<T extends Tenant & { _id: Id }>(model: Model<T>
       const [made] = await model.create([doc] as never, { session: o.session });
       return (made as unknown as { toObject(): T }).toObject();
     },
+    /** Many new records in one trip to the database. */
+    async createMany(
+      t: Tenant,
+      data: (Omit<T, '_id' | keyof Tenant> & { _id?: Id })[],
+      o: Options = {},
+    ): Promise<void> {
+      if (!data.length) return;
+      const docs = data.map((d) => ({ ...d, organizationId: t.organizationId, outletId: t.outletId }));
+      await model.insertMany(docs as never, { session: o.session });
+    },
+    /** Different changes to many records in one trip. */
+    async updateEach(
+      t: Tenant,
+      changes: { id: Id; change: UpdateQuery<T> }[],
+      o: Options = {},
+    ): Promise<void> {
+      if (!changes.length) return;
+      await model.bulkWrite(
+        changes.map(({ id, change }) => ({
+          updateOne: { filter: scope(t, { _id: id }), update: change },
+        })) as never,
+        { session: o.session },
+      );
+    },
     async update(
       t: Tenant,
       filter: QueryFilter<T>,

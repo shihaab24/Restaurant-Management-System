@@ -2,8 +2,7 @@ import multer from 'multer';
 import { api, can } from '@ahvanam/shared';
 import { AppError, forbidden, rule } from '../../common/errors.js';
 import { createRoutes } from '../../common/http.js';
-import { MAX_IMAGE_BYTES } from '../../integrations/images/fetch-image.js';
-import { importImage, saveImage } from '../../integrations/images/images.js';
+import { MAX_IMAGE_BYTES, saveImage } from '../../integrations/images/images.js';
 import { requireOutletAccess, requireUser } from '../auth/auth.guard.js';
 import { importMenu } from './menu.import.js';
 import { menuService } from './menu.service.js';
@@ -104,14 +103,23 @@ r.outlet(
 r.outlet(
   P,
   {
-    method: 'post',
-    path: '/images/from-url',
-    summary: 'Import a photo from a link',
-    body: api.imageFromUrl,
-    response: api.image,
-    status: 201,
+    method: 'get',
+    path: '/portions',
+    summary: 'Dishes that look like portions of one dish',
+    response: api.portionGroups,
   },
-  (c) => importImage(c.body.url),
+  (c) => menuService.portions(c.staff),
+);
+r.outlet(
+  P,
+  {
+    method: 'post',
+    path: '/portions',
+    summary: 'Join portions into one dish',
+    body: api.joinPortions,
+    response: api.joinResult,
+  },
+  (c) => menuService.joinPortions(c.staff, c.body.itemIds),
 );
 r.outlet(
   P,

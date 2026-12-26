@@ -54,7 +54,10 @@ function safeGmailError(err: unknown): { status?: number; reason?: string; messa
     status?: number;
     code?: number | string;
     message?: string;
-    response?: { status?: number; data?: { error?: string | { message?: string; errors?: { reason?: string }[] } } };
+    response?: {
+      status?: number;
+      data?: { error?: string | { message?: string; errors?: { reason?: string }[] } };
+    };
   };
   const status = typeof e.status === 'number' ? e.status : e.response?.status;
   const apiError = e.response?.data?.error;
@@ -143,13 +146,37 @@ export function mayEmail(to: string): boolean {
   return e.MAIL_ALLOWLIST.some((a) => (a.startsWith('@') ? address.endsWith(a) : address === a));
 }
 
+let troubleSince: Date | null = null;
+/** True from the first email that could not be sent until one gets through again. */
+export const mailTrouble = (): boolean => troubleSince !== null;
+
 export async function sendMail(to: string, mail: Mail): Promise<'sent' | 'blocked'> {
   if (!mayEmail(to)) {
     logger.warn({ to: maskEmail(to) }, 'Email not sent: the address is not in MAIL_ALLOWLIST');
     return 'blocked';
   }
-  await (provider ??= defaultProvider()).send(to, mail);
+  try {
+    await (provider ??= defaultProvider()).send(to, mail);
+  } catch (err) {
+    // One clear line for whoever watches the logs, and not one for every email that waits.
+    if (!troubleSince)
+      logger.fatal({ err }, 'EMAIL IS DOWN: sign-in codes and other emails are not being sent');
+    troubleSince ??= new Date();
+    throw err;
+  }
+  if (troubleSince) logger.warn({ since: troubleSince }, 'Emails are being sent again');
+  troubleSince = null;
   return 'sent';
 }
-/** Codes are sent directly and never stored or logged (§13). */
-export const sendOtp = (to: string, name: string, code: string) => sendMail(to, renderOtp(name, code));
+/** Codes are sent directly and never stored or logged (§13). A short fault gets two more tries. */
+export async function sendOtp(to: string, name: string, code: string, waitMs = [1000, 3000]) {
+  const mail = renderOtp(name, code);
+  for (const wait of waitMs) {
+    try {
+      return await sendMail(to, mail);
+    } catch {
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+  return sendMail(to, mail);
+}

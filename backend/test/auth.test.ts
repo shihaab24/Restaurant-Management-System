@@ -261,8 +261,10 @@ describe('settings', () => {
 describe('Gmail API email delivery', () => {
   it('encodes an RFC 2822 message in Base64URL and sends it via the Gmail client', async () => {
     const { buildRawEmail, createGmailProvider } = await import('../src/integrations/email/mailer.js');
-    const calls: { params: { userId?: string; requestBody?: { raw?: string } }; opts?: { timeout?: number } }[] =
-      [];
+    const calls: {
+      params: { userId?: string; requestBody?: { raw?: string } };
+      opts?: { timeout?: number };
+    }[] = [];
     const fakeGmail = {
       users: {
         messages: {

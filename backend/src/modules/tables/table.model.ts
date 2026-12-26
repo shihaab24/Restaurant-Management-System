@@ -6,7 +6,8 @@ export interface TableDoc extends Tenant {
   _id: Id;
   label: string;
   seats: number;
-  status: (typeof TABLE_STATUSES)[number];
+  /** 'removed' tables are never shown again. They stay stored because past orders point at them. */
+  status: (typeof TABLE_STATUSES)[number] | 'removed';
   /** False once deactivated, which frees the label for a new table. */
   inUse: boolean;
   /** Joins free tables before their first order. A dining session holds the group after that. */
@@ -18,7 +19,7 @@ const schema = new Schema<TableDoc>(
     ...tenantFields,
     label: { type: String, required: true },
     seats: { type: Number, required: true },
-    status: { type: String, enum: TABLE_STATUSES, default: 'active' },
+    status: { type: String, enum: [...TABLE_STATUSES, 'removed'], default: 'active' },
     inUse: { type: Boolean, default: true },
     groupId: { type: Schema.Types.ObjectId, default: null },
     version: { type: Number, default: 0 },

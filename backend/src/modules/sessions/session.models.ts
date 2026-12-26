@@ -1,5 +1,4 @@
 import { Schema, model } from 'mongoose';
-import { DIETS } from '@ahvanam/shared';
 import {
   actorSchema,
   tenantFields,
@@ -23,6 +22,8 @@ export interface SessionDoc extends Tenant {
   mergedInto: Id | null;
   /** Set when a voided bill reopened this session; the next bill replaces that one. */
   replacesBillId: Id | null;
+  /** More voided bills, when several reopened parties were merged into this one. */
+  alsoReplaces?: Id[];
   version: number;
 }
 const session = new Schema<SessionDoc>(
@@ -39,6 +40,7 @@ const session = new Schema<SessionDoc>(
     ticketCount: { type: Number, default: 0 },
     mergedInto: { type: Schema.Types.ObjectId, default: null },
     replacesBillId: { type: Schema.Types.ObjectId, default: null },
+    alsoReplaces: { type: [Schema.Types.ObjectId], default: [] },
     version: { type: Number, default: 1 },
   },
   { timestamps: true, collection: 'tableSessions' },
@@ -60,7 +62,8 @@ export interface LineDoc {
   name: string;
   category: string;
   option: string | null;
-  diet: (typeof DIETS)[number];
+  /** 'egg' only in older records. Read it through dietOf(). */
+  diet: 'veg' | 'non_veg' | 'egg';
   unitPricePaise: number;
   addOns: { name: string; pricePaise: number }[];
   quantity: number;
@@ -96,7 +99,7 @@ const ticket = new Schema<TicketDoc>(
         name: String,
         category: String,
         option: { type: String, default: null },
-        diet: { type: String, enum: DIETS },
+        diet: { type: String, enum: ['veg', 'non_veg', 'egg'] },
         unitPricePaise: Number,
         addOns: [{ _id: false, name: String, pricePaise: Number }],
         quantity: Number,

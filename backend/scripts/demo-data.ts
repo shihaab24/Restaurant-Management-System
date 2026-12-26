@@ -59,7 +59,7 @@ const MENU: [string, string, Dish[]][] = [
         'Crisp fried chicken with red chilli and curry leaves.',
         '#B63A25',
       ],
-      ['Demo Egg Bonda', 'డెమో ఎగ్ బోండా', 'egg', 140, 'Boiled egg in a spiced gram flour batter.', '#D08C2C'],
+      ['Demo Egg Bonda', 'డెమో ఎగ్ బోండా', 'non_veg', 140, 'Boiled egg in a spiced gram flour batter.', '#D08C2C'],
     ],
   ],
   [
@@ -235,14 +235,18 @@ export async function seedDemo(options: { history: boolean }): Promise<boolean> 
   const tax = {
     legalName: 'DEMO Foods (not a real company)',
     address: '12 Demo Street, Bangalore 560001',
-    gstin: '29AAAAA0000A1ZY',
-    fssai: '00000000000000',
+    gstin: '29AAPFU0939F1ZR',
+    fssai: '11226333000001',
     scheme: 'gst_regular' as const,
     priceMode: 'exclusive' as const,
     roundToRupee: true,
   };
   await outletService.updateTax(as('admin'), { ...tax, invoicePrefix: 'DM1' });
-  await outletService.addRate(as('admin'), { rateBp: 500, effectiveFrom: '2026-01-01' });
+  await outletService.addRate(as('admin'), {
+    rateBp: 500,
+    effectiveFrom: addDays(localDate(new Date(), 'Asia/Kolkata'), -300),
+    replace: false,
+  });
 
   const tables: string[] = [];
   for (const [i, seats] of [2, 2, 4, 4, 4, 6, 6, 8].entries())
@@ -262,6 +266,7 @@ export async function seedDemo(options: { history: boolean }): Promise<boolean> 
         categoryId,
         diet,
         imageUrl: (await saveImage(await plate(color))).url,
+        imageLink: null,
         displayOrder: i,
         choiceLabel: list ? { en: extra.choice!, te: '' } : null,
         pricePaise: list ? null : (price as number) * 100,
@@ -327,7 +332,7 @@ async function seedHistory(
           }
         }
         at(start + 40 + next(40));
-        const bill = await billService.create(as('cashier'), sessionId, version, key);
+        const bill = await billService.create(as('cashier'), sessionId, { expectedVersion: version }, key);
         if (next(24) === 0)
           await billService.void(as('cashier'), bill.id, {
             action: 'void_only',

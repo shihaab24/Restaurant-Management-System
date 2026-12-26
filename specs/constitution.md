@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 1.5 (amended) |
-| Date | 23 December 2026 |
+| Version | 1.6 (amended) |
+| Date | 26 December 2026 |
 | First client | Ahvanam Restaurant, Bangalore, India |
 | Method | Spec-driven development with AI coding agents |
 
@@ -82,7 +82,7 @@ Deny by default.
 | View public menu | ✅ | ✅ | ✅ | ✅ |
 | Manage menu, portions, add-ons | ✅ | — | — | — |
 | View tables and active orders | ✅ | ✅ | ✅ | — |
-| Take and submit orders | ✅ | — | ✅ | — |
+| Take and submit orders | ✅ | ✅ | ✅ | — |
 | Merge and unmerge tables | ✅ | ✅ | ✅ | — |
 | Print order ticket slip | ✅ | ✅ | ✅ | — |
 | Cancel a submitted item | ✅ | ✅ | — | — |
@@ -131,7 +131,7 @@ Rules:
 ## 7. Menu
 
 ### Items
-Name, description, category, photo, diet type (veg / non-veg / egg), display order, price options. Categories are configurable.
+Name, description, category, photo, diet type (veg / non-veg; a dish with egg is non-veg), display order, price options. Categories are configurable.
 
 - **Portions (optional):** admin defines any set per item, e.g. Mini, Half, Full, each with its own price. Items without portions have one price.
 - **Variants:** choices such as flavour or style use the same required-choice mechanism.
@@ -143,9 +143,9 @@ Name, description, category, photo, diet type (veg / non-veg / egg), display ord
 ### Photos
 The admin can either:
 1. **Upload** a file from their device, or
-2. **Paste an image URL.** The server downloads a copy once, so the photo does not break if the source disappears. The admin previews before saving.
+2. **Paste an image URL.** The address is saved and the browser shows the picture from there. The server never opens it. It MUST be `https` and at most 5,000 characters. The admin previews before saving, and is told that the picture disappears if its website removes it.
 
-Both go through the same checks: JPEG/PNG/WebP, max 5 MB, content verified, resized to WebP, metadata removed. URL imports MUST be `https`, block private and internal addresses (including after redirects) and time out. Use only photos the restaurant has the right to use.
+When both are given, the upload is shown. Uploads are checked: JPEG/PNG/WebP, max 5 MB, content verified, resized to WebP, metadata removed. Use only photos the restaurant has the right to use.
 
 ### Languages
 - English is the default. Public and waiter menus have an English / తెలుగు switch.
@@ -160,7 +160,7 @@ Extract the current static menu into a reviewable file → owner checks names, p
 ## 8. Tables, sessions and orders
 
 ### Table states
-**Available**, **Occupied**, **Out of service**, **Inactive**. Occupied is derived from the active session, never set by hand. A table with a session cannot be deactivated.
+**Available**, **Occupied**, **Out of service**, **Inactive**. Occupied is derived from the active session, never set by hand. A table with a session cannot be deactivated or removed. **Removing** a table takes it off every screen and frees its name. The record stays stored, because old bills point to it.
 
 ### Session lifecycle
 
@@ -207,7 +207,7 @@ CLOSED ──bill voided, tables still free──▶ OPEN
 - Admin or cashier taps **Open day**. The first action wins and records time and person. Anyone later sees "Opened at 9:00 by …". The time cannot be edited.
 - **Close day** works the same way. It is blocked while any session is open.
 - The **business date** is the date the day was opened. Orders after midnight belong to it.
-- If the last day was not closed, it must be closed before a new one opens. It is marked as closed late.
+- If the last day was not closed, it must be closed before a new one opens. It is marked as closed late. Once every table on it is billed or released, one button closes it and opens today, and admins are reminded by email. The system never closes a day by itself.
 - A day closed by mistake can be reopened only by an admin, with a reason. Original times are kept in the audit log.
 - Closing sends the daily summary (§11).
 - The public menu stays visible whether the day is open or not.
@@ -489,7 +489,7 @@ The approved visual reference is `design_screens/` (323 desktop screens, listed 
 | Print Bill before the bill is generated | Print only an issued bill. Before that, only the order slip can be printed (§8) |
 | Table status Reserved, Billing, or set by hand | The four states in §8. Occupied comes from the session |
 | Adding dishes or changing quantities in the table panel | Waiter cart before submit. After submit, a new ticket or a cancelled line with a reason (§8) |
-| Remove Table | Deactivate; blocked while a session is active (§8) |
+| Remove Table | Deactivate or remove; both are blocked while a session is active (§8) |
 | Sold-out switch and Available / Unavailable filter | Visible, Hidden and Archived states (§7) |
 | Delete dish | Archive (§7) |
 | One tax line at 5% | CGST and SGST lines, using the outlet's own settings (§10) |
@@ -692,3 +692,4 @@ The order number shows the default sequence. Specs may run in parallel only when
 | 1.3 | Removed Firebase entirely. Authentication is now built into the API: 6-digit email OTP sent with Nodemailer, JWT access tokens, and rotating refresh tokens tracked per device in MongoDB (`authSessions`). MongoDB for data and ImageKit for images are unchanged. Supersedes the Firebase references in 1.2 and in any earlier spec or code |
 | 1.4 | Added §19.1: the design screens set the look, this document sets the behaviour. Settled the known differences and listed the screens still to be designed. No business rule changed |
 | 1.5 | Added §22.1: autonomous build mode for the first build of specs 001–013, with human review at the end |
+| 1.6 | From the team's bug sheet (see `BUG_TRIAGE.md`): cashiers may take orders (§4); egg counts as non-veg (§7); a pasted photo address is used directly (§7); tables can be removed (§8); a forgotten day can be closed and today opened in one step (§9). Needs Product Owner approval with the merge |

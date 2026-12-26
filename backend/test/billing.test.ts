@@ -246,7 +246,7 @@ it('searches history by number, token, table, staff and amount, page by page', a
   expect(ids(await find('minPaise=20000&maxPaise=22000'))).toEqual([made[1]!.id]);
   expect((await find('q=.*')).bills).toHaveLength(0);
   await voidBill('cashier', made[0]!.id, { action: 'void_only', reason: 'No sale' });
-  expect((await find('status=void')).counts).toEqual({ all: 3, issued: 2, void: 1, withCancelled: 0 });
+  expect((await find('status=void')).counts).toEqual({ all: 3, issued: 2, void: 1 });
 });
 
 describe('reports match the bills (§11)', () => {
@@ -286,7 +286,7 @@ describe('reports match the bills (§11)', () => {
         .set('Authorization', `Bearer ${r.admin.token}`)
         .expect(200);
       expect(all.body.metrics).toEqual(expected);
-      expect(rep.topItems[0]).toEqual({ name: 'Dal', quantity: 2 });
+      expect(rep.topItems[0]).toEqual({ id: r.plain.id, name: 'Dal', quantity: 2 });
       expect(rep.categories).toEqual([{ name: 'Mains', amountPaise: sum((b) => b.subtotalPaise) }]);
     }
     await http

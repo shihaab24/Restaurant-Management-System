@@ -6,7 +6,9 @@
 ## Problem and outcome
 Guests need the menu on their phone, and the current menu must not be typed in by hand.
 
-A QR code opens a fast public menu. A file fills it.
+A QR code opens a fast public menu, made for phones. A file fills it.
+
+The guest's way: curtain → chef with two platters → Veg or Non-Veg → categories → dishes. See `MENU_REDESIGN_REPORT.md`.
 
 ## Users and permissions
 Public reads. Admin imports and copies. The permission table is in §4 and `shared/src/permissions`.
@@ -21,6 +23,10 @@ Choose a CSV file, see every change and problem, then save. Any problem saves no
 
 ## Rules
 - The public answer holds only listed fields.
+- Every visible dish can be reached, also when its category is unknown or missing.
+- Veg and Non-Veg come from the dish, never from its name.
+- The choice of Veg, Non-Veg or All never locks. It can be changed on every page.
+- Animations are off for people who chose less motion.
 - Import never removes a dish.
 - Copy skips dishes that are already there.
 - Browsers check with the server on every load, so a hidden dish is gone at once.
@@ -34,7 +40,8 @@ Choose a CSV file, see every change and problem, then save. Any problem saves no
 ## Acceptance criteria
 - The menu opens without signing in
 - A dry run shows adds, changes and problems
-- A second import changes nothing
+- A second import changes nothing, also when the first answer never arrived
+- All 653 dishes of the real menu are shown exactly once
 
 ## Still needed from people
 The current static menu file. A speed test on 4G.

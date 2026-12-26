@@ -41,16 +41,23 @@ export async function reportFigures(s: Scope, from: string, to: string, session?
       },
     },
   ]);
-  const topItems = await run<{ name: string; quantity: number }>([
+  // Counted by dish, so a dish that was renamed in between is one line, under its newest name.
+  const topItems = await run<{ id: string; name: string; quantity: number }>([
     { $match: { ...match(s, from, to), status: 'issued' } },
     { $unwind: '$lines' },
-    { $group: { _id: '$lines.name', quantity: { $sum: '$lines.quantity' } } },
-    { $sort: { quantity: -1, _id: 1 } },
+    {
+      $group: {
+        _id: { $ifNull: ['$lines.itemId', '$lines.name'] },
+        quantity: { $sum: '$lines.quantity' },
+        latest: { $max: { at: '$issuedAt', name: '$lines.name' } },
+      },
+    },
+    { $sort: { quantity: -1, 'latest.name': 1 } },
     { $limit: 5 },
-    { $project: { _id: 0, name: '$_id', quantity: 1 } },
+    { $project: { _id: 0, id: { $toString: '$_id' }, name: '$latest.name', quantity: 1 } },
   ]);
   const [cancelled] = await Ticket.aggregate<{ count: number; value: number }>([
-    { $match: match(s, from, to) },
+    { $match: { ...match(s, from, to), 'lines.cancelledQuantity': { $gt: 0 } } },
     { $unwind: '$lines' },
     { $match: { 'lines.cancelledQuantity': { $gt: 0 } } },
     {
@@ -102,7 +109,14 @@ export const salesBy = (s: Scope, from: string, to: string, unit: 'date' | 'hour
         _id:
           unit === 'date'
             ? '$businessDate'
-            : { $dateToString: { date: '$issuedAt', format: '%Y-%m-%dT%H', timezone } },
+            : {
+                // A corrected bill belongs to the hour of the sale, not of the correction.
+                $dateToString: {
+                  date: { $ifNull: ['$soldAt', '$issuedAt'] },
+                  format: '%Y-%m-%dT%H',
+                  timezone,
+                },
+              },
         billedPaise: { $sum: '$totalPaise' },
         billCount: { $sum: 1 },
       },

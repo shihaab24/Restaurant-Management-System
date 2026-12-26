@@ -43,8 +43,8 @@ const bill = {
   seller: {
     outletName: 'Outlet',
     legalName: 'Legal',
-    address: 'Street',
-    gstin: '29AAAAA0000A1ZY',
+    address: 'Street 533101',
+    gstin: '37AAPFU0939F1ZU',
     fssai: '1',
   },
   sacCode: '996331',
@@ -100,14 +100,14 @@ describe('the public menu', () => {
     categoryId: id(1),
     description: words(''),
     diet: 'veg' as const,
-    imageUrl: null,
+    photoUrl: null,
     choiceLabel: null,
     pricePaise: 17000,
     options: [],
     addOns: [],
   };
   const menu: PublicMenu = {
-    outlet: { name: 'Outlet', address: '', phone: '', logoUrl: null, coverUrl: null },
+    outlet: { name: 'Outlet', address: '', phone: '', reviewUrl: '', logoUrl: null, coverUrl: null },
     categories: [{ id: id(1), name: words('Curries', 'కూరలు') }],
     items: [
       { ...item, id: id(2), name: words('Dal', 'పప్పు') },
@@ -117,7 +117,7 @@ describe('the public menu', () => {
   const open = () =>
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={['/m/demo']}>
+        <MemoryRouter initialEntries={['/m/demo?food=all&in=' + id(1)]}>
           <Routes>
             <Route path="/m/:slug" element={<PublicMenuPage />} />
           </Routes>

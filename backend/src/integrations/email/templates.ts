@@ -13,6 +13,7 @@ export interface TemplateData {
     reason: string;
     outcome: string;
   };
+  'day-overdue': { outlet: string; date: string; openTables: number; floorUrl: string };
   'daily-summary': {
     outlet: string;
     timezone: string;
@@ -114,6 +115,17 @@ const templates: { [K in TemplateName]: (d: TemplateData[K]) => Content } = {
       ['Reason', d.reason],
       ['What happened next', d.outcome],
     ],
+  }),
+  'day-overdue': (d) => ({
+    subject: `${d.outlet}: ${formatBusinessDate(d.date)} was not closed`,
+    heading: `${formatBusinessDate(d.date)} is still open`,
+    paragraphs: [
+      `The business day at ${d.outlet} was not closed. New parties cannot be seated until it is.`,
+      d.openTables
+        ? `${d.openTables === 1 ? '1 table still has' : `${d.openTables} tables or groups still have`} an open order. Bill or release ${d.openTables === 1 ? 'it' : 'them'}, then close the day.`
+        : 'No table has an open order, so the day can be closed now.',
+    ],
+    button: { label: 'Open the tables screen', url: d.floorUrl },
   }),
   'daily-summary': (d) => ({
     subject: `${d.outlet}: summary for ${formatBusinessDate(d.date)}`,

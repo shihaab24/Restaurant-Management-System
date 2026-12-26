@@ -1,4 +1,4 @@
-import type { QueryFilter } from 'mongoose';
+import type { PipelineStage, QueryFilter } from 'mongoose';
 import type { z } from 'zod';
 import {
   computeBill,
@@ -23,7 +23,7 @@ import { days } from '../days/day.model.js';
 import { notify } from '../notifications/notifications.js';
 import type { OutletDoc } from '../outlets/outlet.model.js';
 import { outletService, taxConfig } from '../outlets/outlet.service.js';
-import { billable, sessions, tickets, type TicketDoc } from '../sessions/session.models.js';
+import { billable, remaining, sessions, tickets, type TicketDoc } from '../sessions/session.models.js';
 import { assertUsable, changeSession } from '../sessions/session.service.js';
 import { tables } from '../tables/table.model.js';
 import { bills, nextNumber, type BillDoc, type BillLineDoc } from './bill.models.js';
@@ -95,6 +95,7 @@ type NewBill = Pick<
   | 'cancelled'
   | 'removed'
   | 'replacesId'
+  | 'soldAt'
   | 'idempotencyKey'
   | 'requestHash'
 >;
@@ -130,6 +131,34 @@ async function issue(tx: Tx, s: Staff, o: OutletDoc, tax: TaxConfig, data: NewBi
     tx,
   );
 }
+/**
+ * A corrected bill has fewer dishes than the orders behind it. When its table is reopened, the difference is
+ * cancelled on the orders, so a dish that was taken off a bill cannot come back on the next one.
+ */
+async function cancelWhatWasRemoved(tx: Tx, s: Staff, b: BillDoc): Promise<void> {
+  if (b.removed.length === 0) return;
+  const first = b.replacesId && (await bills.findOne(s, { _id: b.replacesId }, tx));
+  const why = {
+    reason: (first?.void?.reason ?? 'Removed when the bill was corrected').slice(0, 200),
+    by: first?.void?.by ?? s.actor,
+    at: first?.void?.at ?? now(),
+  };
+  for (const t of await tickets.find(s, { sessionId: b.sessionId }, tx))
+    for (const l of t.lines) {
+      const billed = b.lines.find((x) => x._id.equals(l._id))?.quantity ?? 0;
+      const quantity = remaining(l) - billed;
+      if (quantity <= 0) continue;
+      await tickets.update(
+        s,
+        { _id: t._id, 'lines._id': l._id },
+        {
+          $inc: { 'lines.$.cancelledQuantity': quantity },
+          $push: { 'lines.$.cancellations': { quantity, ...why } },
+        },
+        tx,
+      );
+    }
+}
 const labels = async (t: Tenant, ids: BillDoc['_id'][], tx?: Tx) =>
   (await tables.find(t, { _id: { $in: ids } }, tx))
     .map((x) => x.label)
@@ -153,7 +182,12 @@ export const billService = {
   },
 
   /** Closes the session, frees its tables and creates the bill in one transaction (§8). */
-  async create(s: Staff, sessionId: string, expectedVersion: number, key: Idempotency): Promise<Bill> {
+  async create(
+    s: Staff,
+    sessionId: string,
+    { expectedVersion, expectedTotalPaise }: z.output<typeof api.issueBill>,
+    key: Idempotency,
+  ): Promise<Bill> {
     const o = await outletService.load(s);
     const made = await inTransaction(async (tx) => {
       const before = await bills.findOne(s, { idempotencyKey: key.key }, tx);
@@ -168,7 +202,13 @@ export const billService = {
       const lines = linesOf(orders);
       if (lines.length === 0)
         throw rule('NOTHING_TO_BILL', 'There is nothing to bill. Release the table instead.');
-      const bill = await issue(tx, s, o, taxConfig(o, session.businessDate), {
+      const tax = taxConfig(o, session.businessDate);
+      if (expectedTotalPaise !== undefined && computeBill(lines, tax).totalPaise !== expectedTotalPaise)
+        throw conflict(
+          'TOTAL_CHANGED',
+          'The total changed because the GST settings changed. Check the new total and try again.',
+        );
+      const bill = await issue(tx, s, o, tax, {
         sessionId: session._id,
         dayId: session.dayId,
         businessDate: session.businessDate,
@@ -194,8 +234,8 @@ export const billService = {
         idempotencyKey: key.key,
         requestHash: key.hash,
       });
-      if (session.replacesBillId)
-        await bills.update(s, { _id: session.replacesBillId }, { $set: { replacedById: bill._id } }, tx);
+      for (const old of [session.replacesBillId, ...(session.alsoReplaces ?? [])])
+        if (old) await bills.update(s, { _id: old }, { $set: { replacedById: bill._id } }, tx);
       await audit(tx, s, 'bill.issued', bill._id, {
         after: { invoiceNumber: bill.invoiceNumber, totalPaise: bill.totalPaise },
       });
@@ -216,6 +256,23 @@ export const billService = {
         after: { invoiceNumber: b.invoiceNumber, copy: b.printCount },
       });
       return { duplicate: b.printCount > 1, printCount: b.printCount };
+    });
+  },
+
+  /** The paper did not come out, so the next print is not a second copy. Both steps stay in the audit log. */
+  async printFailed(s: Staff, id: string) {
+    return inTransaction(async (tx) => {
+      const b = await bills.update(
+        s,
+        { _id: oid(id), printCount: { $gt: 0 } },
+        { $inc: { printCount: -1 } },
+        tx,
+      );
+      if (!b) throw notFound('A print of that bill');
+      await audit(tx, s, 'bill.print_failed', b._id, {
+        after: { invoiceNumber: b.invoiceNumber, copy: b.printCount + 1 },
+      });
+      return { duplicate: b.printCount > 0, printCount: b.printCount };
     });
   },
 
@@ -252,12 +309,13 @@ export const billService = {
             `${b.tables.join('+')} is in use again. Issue a corrected bill instead.`,
           );
         assertUsable(members);
+        await cancelWhatWasRemoved(tx, s, b);
         await tables.updateMany(s, { _id: { $in: session.tableIds } }, { $inc: { version: 1 } }, tx);
         const open = await sessions.update(
           s,
           { _id: session._id, active: false },
           {
-            $set: { status: 'open', active: true, endedAt: null, replacesBillId: b._id },
+            $set: { status: 'open', active: true, endedAt: null, replacesBillId: b._id, alsoReplaces: [] },
             $inc: { version: 1 },
           },
           tx,
@@ -292,6 +350,7 @@ export const billService = {
           cancelled: b.cancelled,
           removed,
           replacesId: b._id,
+          soldAt: b.soldAt ?? b.issuedAt,
           idempotencyKey: `correct-${String(b._id)}`,
           requestHash: '-',
         });
@@ -339,16 +398,19 @@ export const billService = {
   async list(s: Staff, q: z.output<typeof api.billQuery>): Promise<z.input<typeof api.billList>> {
     const base: QueryFilter<BillDoc> = {};
     if (q.from || q.to) base.businessDate = { ...(q.from && { $gte: q.from }), ...(q.to && { $lte: q.to }) };
+    if (q.table) base.tables = q.table;
     if (q.minPaise !== undefined || q.maxPaise !== undefined)
       base.totalPaise = {
         ...(q.minPaise !== undefined && { $gte: q.minPaise }),
         ...(q.maxPaise !== undefined && { $lte: q.maxPaise }),
       };
     if (q.q) {
-      const contains = new RegExp(q.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const typed = q.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const contains = new RegExp(typed, 'i');
       base.$or = [
         { invoiceNumber: contains },
-        { tokens: contains },
+        // A token has the table in it, as in AHV-T1-S001-K01, and T1 must not find the tokens of T10.
+        { tokens: new RegExp(`(^|-)${typed}${/^[a-z]+\d+$/i.test(q.q) ? '(?!\\d)' : ''}`, 'i') },
         {
           tables: {
             $in: q.q
@@ -368,12 +430,15 @@ export const billService = {
       const at = new Date(Number(m[1]));
       page.$and = [{ $or: [{ issuedAt: { $lt: at } }, { issuedAt: at, _id: { $lt: oid(m[2]!) } }] }];
     }
-    const [found, all, issued, withCancelled] = await Promise.all([
+    const count: PipelineStage[] = [
+      { $match: { ...base, organizationId: s.organizationId, outletId: s.outletId } },
+      { $group: { _id: '$status', n: { $sum: 1 } } },
+    ];
+    const [found, byStatus] = await Promise.all([
       bills.find(s, page, { sort: { issuedAt: -1, _id: -1 }, limit: q.limit + 1 }),
-      bills.count(s, base),
-      bills.count(s, { ...base, status: 'issued' }),
-      bills.count(s, { ...base, 'cancelled.0': { $exists: true } }),
+      bills.aggregate<{ _id: BillDoc['status']; n: number }>(count),
     ]);
+    const n = (status: BillDoc['status']) => byStatus.find((x) => x._id === status)?.n ?? 0;
     const list = found.slice(0, q.limit);
     const last = list.at(-1);
     return {
@@ -389,7 +454,7 @@ export const billService = {
         totalPaise: b.totalPaise,
       })),
       nextCursor: found.length > q.limit && last ? `${last.issuedAt.getTime()}_${String(last._id)}` : null,
-      counts: { all, issued, void: all - issued, withCancelled },
+      counts: { all: n('issued') + n('void'), issued: n('issued'), void: n('void') },
     };
   },
 };

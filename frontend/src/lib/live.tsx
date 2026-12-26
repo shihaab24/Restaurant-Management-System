@@ -3,7 +3,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { io } from 'socket.io-client';
 import type { EventType, LiveEvent } from '@ahvanam/shared';
 import { API_BASE, freshToken } from './api';
-import { useOutlet } from './auth';
+import { useAuth, useOutlet } from './auth';
 
 type Status = 'connecting' | 'live' | 'offline';
 const Context = createContext<Status>('connecting');
@@ -23,6 +23,7 @@ const AFFECTS: Record<EventType, string[]> = {
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const { id } = useOutlet();
+  const { reload } = useAuth();
   const queries = useQueryClient();
   const [status, setStatus] = useState<Status>('connecting');
   useEffect(() => {
@@ -40,6 +41,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     const everything = () => queries.invalidateQueries({ queryKey: [id] });
     let first = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    /** Finds out whether this person still has access, and with which role. */
+    const check = () => void reload().catch(() => {});
     socket.on('connect', () => {
       setStatus('live');
       if (!first) void everything(); // anything could have happened while disconnected
@@ -48,11 +51,15 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     socket.on('disconnect', (reason) => {
       setStatus('offline');
       // The server hung up on purpose. Asking for a token again shows whether access has ended.
-      if (reason === 'io server disconnect') retry = setTimeout(() => socket.connect(), 1000);
+      if (reason !== 'io server disconnect') return;
+      check();
+      retry = setTimeout(() => socket.connect(), 1000);
     });
     socket.on('connect_error', () => {
       setStatus('offline');
-      if (!socket.active) retry = setTimeout(() => socket.connect(), 5000);
+      if (socket.active) return; // only the network failed, and it tries again by itself
+      check();
+      retry = setTimeout(() => socket.connect(), 5000);
     });
     socket.on('live', (e: LiveEvent) => {
       if (e.outletId !== id) return;
@@ -72,6 +79,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       clearTimeout(retry);
       socket.disconnect();
     };
-  }, [id, queries]);
+  }, [id, queries, reload]);
   return <Context value={status}>{children}</Context>;
 }

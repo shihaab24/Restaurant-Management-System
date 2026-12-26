@@ -50,7 +50,16 @@ export function Search({ onClose }: { onClose: () => void }) {
           }))
       : []),
   ];
-  const hits = (text ? all.filter((h) => h.label.toLowerCase().includes(text)) : pages).slice(0, 12);
+  const found = text ? all.filter((h) => h.label.toLowerCase().includes(text)) : pages;
+  const hits = found.slice(0, 12);
+  const dishes = found.filter((h) => h.icon === ChefHat).length;
+  if (found.length > hits.length && dishes)
+    hits.push({
+      icon: ChefHat,
+      label: `Show all ${dishes} dishes`,
+      note: 'Menu',
+      to: `/menu?q=${encodeURIComponent(q.trim())}`,
+    });
   if (text && can('history.view'))
     hits.push({
       icon: Scroll,

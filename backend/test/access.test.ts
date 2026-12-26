@@ -47,11 +47,11 @@ describe('permissions are enforced by the server (§4)', () => {
     await w.post('/tables', { label: 'Z1', seats: 2 }).expect(403);
     await w.put('/tax', { ...TAX, invoicePrefix: 'ZZ' }).expect(403);
   });
-  it('refuses a cashier orders, menu, staff, settings and reopening', async () => {
+  it('lets a cashier take orders, and refuses menu, staff, settings and reopening', async () => {
     const c = r.cashier;
     await c
       .post(`/tables/${r.tables[1]}/tickets`, { expectedSessionId: null, lines: [r.dal()] }, key())
-      .expect(403);
+      .expect(201);
     await c.post('/menu/items', dish(r.cat, 'X', 1)).expect(403);
     await c.get('/staff').expect(403);
     await c.post(`/days/${id}/reopen`, { reason: 'mistake' }).expect(403);
@@ -144,7 +144,7 @@ describe('staff', () => {
     ]);
     expect(both.filter((x) => x.status === 200)).toHaveLength(1);
   });
-  it('retries a failed email 3 times, then marks it failed', async () => {
+  it('keeps trying a failed email for a day, then shows it to the admin, who can send it again', async () => {
     await deliverDue(); // clear what earlier tests queued
     let tries = 0;
     setMailProvider({ send: () => (tries++, Promise.reject(new Error('mail is down'))) });
@@ -153,15 +153,26 @@ describe('staff', () => {
         .post('/staff', { name: 'Omar', email: 'omar@demo.test', role: 'waiter', outletIds: [r.outlet.id] })
         .expect(201)
     ).body;
-    for (let i = 0; i < 7; i++) {
-      setClock(() => new Date(Date.now() + i * 400_000));
+    const half = 1_800_000;
+    for (let i = 0; i < 47; i++) {
+      setClock(() => new Date(Date.now() + i * half));
       await deliverDue();
     }
+    expect(tries).toBeGreaterThan(20);
+    setClock(null);
+    expect((await r.admin.get('/staff/emails').expect(200)).body.emails).toEqual([]);
+    setClock(() => new Date(Date.now() + 50 * half));
+    await deliverDue();
     setMailProvider({ send: (to, mail) => (outbox.push({ to, mail }), Promise.resolve()) });
     setClock(null);
-    expect(tries).toBe(4);
     const row = (await r.admin.get('/staff')).body.staff.find((s: { id: string }) => s.id === made.id);
     expect(row.inviteEmail).toBe('failed');
+    const [failed] = (await r.admin.get('/staff/emails').expect(200)).body.emails;
+    expect(failed).toMatchObject({ about: 'Staff invite', to: 'omar@demo.test' });
+    await r.cashier.post(`/staff/emails/${failed.id}/send`).expect(403);
+    expect((await r.admin.post(`/staff/emails/${failed.id}/send`).expect(200)).body.emails).toEqual([]);
+    await deliverDue();
+    expect(outbox.some((m) => m.to === 'omar@demo.test')).toBe(true);
   });
   it('emails only listed addresses outside production', async () => {
     await r.admin

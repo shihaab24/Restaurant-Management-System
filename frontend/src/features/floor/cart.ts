@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { lineTotal, type MenuItem, type SubmitTicket } from '@ahvanam/shared';
 import { newKey } from '../../lib/api';
 import { load, save } from '../../lib/storage';
@@ -9,6 +9,10 @@ export interface Cart {
   /** The party this cart was started for. */
   sessionId: string | null;
   savedAt: number;
+  /** Belongs to this cart for its whole life, so one cart can be sent only once, from any tab (§8). */
+  id?: string;
+  /** Who started it. Phones are shared, so the next person must see whose it is. */
+  by?: { id: string; name: string };
   /**
    * Set while an order is being sent, and kept if the answer never came back. The same key is sent again,
    * so the kitchen can never receive it twice (§8).
@@ -34,13 +38,32 @@ const same = (a: CartLine, b: CartLine) =>
   a.optionId === b.optionId &&
   [...a.addOnIds].sort().join() === [...b.addOnIds].sort().join();
 
-export function useCart(outletId: string, tableId: string, sessionId: string | null) {
+/** For a table that cannot take orders any more. The person can still see the cart and throw it away. */
+export const leftCart = (outletId: string, tableId: string) => load<Cart>(key(outletId, tableId));
+export const dropCart = (outletId: string, tableId: string) => save(key(outletId, tableId), null);
+
+export function useCart(
+  outletId: string,
+  tableId: string,
+  sessionId: string | null,
+  me: { id: string; name: string },
+) {
   const name = key(outletId, tableId);
-  const [cart, setCart] = useState<Cart>(
-    () => load<Cart>(name) ?? { lines: [], sessionId, savedAt: 0, sending: null },
-  );
+  const empty: Cart = { lines: [], sessionId, savedAt: 0, sending: null };
+  const [cart, setCart] = useState<Cart>(() => load<Cart>(name) ?? empty);
   /** A cart found on the device must be looked at before it is sent (§19). */
   const [old, setOld] = useState(() => cart.lines.length > 0);
+  // Another tab changed, sent or cleared this cart, so this tab shows the same thing.
+  useEffect(() => {
+    const changed = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== `ahv.${name}`) return;
+      const next = load<Cart>(name);
+      setCart(next ?? { lines: [], sessionId: null, savedAt: 0, sending: null });
+      if (!next) setOld(false);
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [name]);
   const put = (next: Cart) => {
     save(name, next.lines.length ? next : null);
     setCart(next);
@@ -50,12 +73,15 @@ export function useCart(outletId: string, tableId: string, sessionId: string | n
       lines,
       sessionId: cart.lines.length ? cart.sessionId : sessionId,
       savedAt: Date.now(),
+      id: cart.lines.length && cart.id ? cart.id : newKey(),
+      by: cart.lines.length && cart.by ? cart.by : me,
       sending: null,
     });
   return {
     ...cart,
     old,
     keep: () => setOld(false),
+    has: (line: CartLine) => cart.lines.some((l) => same(l, line)),
     add: (line: CartLine) => {
       const at = cart.lines.findIndex((l) => same(l, line));
       edit(
@@ -75,11 +101,11 @@ export function useCart(outletId: string, tableId: string, sessionId: string | n
     drop: (test: (l: CartLine) => boolean) => edit(cart.lines.filter((l) => !test(l))),
     clear: () => {
       setOld(false);
-      put({ lines: [], sessionId, savedAt: 0, sending: null });
+      put(empty);
     },
     /** Marks the cart as being sent, reusing the key of an attempt whose answer never came. */
     begin: (expectedSessionId: string | null) => {
-      const sending = cart.sending ?? { key: newKey(), expectedSessionId };
+      const sending = cart.sending ?? { key: cart.id ?? newKey(), expectedSessionId };
       put({ ...cart, sending });
       return sending;
     },

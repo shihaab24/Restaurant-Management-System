@@ -8,20 +8,20 @@ import {
   Eye,
   EyeSlash,
   FileArrowUp,
-  MagnifyingGlass,
   PencilSimple,
   Plus,
-  SquaresFour,
+  Stack,
   Tag,
   Trash,
+  X,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { api, type Menu, type MenuItem } from '@ahvanam/shared';
+import { api, findPortionGroups, formatPaise, type Menu, type MenuItem } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { call, post } from '../../lib/api';
 import { useAuth, useOutlet } from '../../lib/auth';
-import { plural, useAction, useMenu } from '../../lib/hooks';
+import { plural, useAction, useMenu, useOutletQuery } from '../../lib/hooks';
 import {
   Badge,
   Btn,
@@ -36,12 +36,14 @@ import {
   Input,
   Loading,
   Photo,
+  Seg,
   Skeleton,
   Switch,
 } from '../../ui/kit';
+import { SuggestBox } from '../../ui/suggest';
 import { toast } from '../../ui/toast';
 import { DishEditor } from './DishEditor';
-import { lowestPrice, priceText } from './price';
+import { isFoodType, lowestPrice, photoOf, priceText } from './price';
 
 export function MenuPage() {
   const q = useMenu();
@@ -49,13 +51,24 @@ export function MenuPage() {
   const { path, organizationId, id } = useOutlet();
   const [params, setParams] = useSearchParams();
   const text = params.get('q') ?? '';
+  const [diet, setDiet] = useState<'all' | MenuItem['diet']>('all');
   const [cat, setCat] = useState('all');
   const [state, setState] = useState<'live' | MenuItem['state']>('live');
   const [sort, setSort] = useState('menu');
   const [edit, setEdit] = useState<MenuItem | 'new' | null>(null);
-  const [open, setOpen] = useState<'categories' | 'copy' | null>(null);
+  const [open, setOpen] = useState<'categories' | 'copy' | 'portions' | null>(null);
   const [archive, setArchive] = useState<MenuItem | null>(null);
-  const setText = (v: string) => setParams(v ? { q: v } : {}, { replace: true });
+  /** Kept here while typing, and in the address for links and refresh. */
+  const [typed, setTyped] = useState(text);
+  const [was, setWas] = useState(text);
+  if (was !== text) {
+    setWas(text);
+    if (text !== typed.trim()) setTyped(text);
+  }
+  const setText = (v: string) => {
+    setTyped(v);
+    setParams(v.trim() ? { q: v.trim() } : {}, { replace: true });
+  };
   const others = me!.outlets.filter(
     (o) => o.organizationId === organizationId && o.id !== id && o.role === 'admin',
   );
@@ -79,13 +92,13 @@ export function MenuPage() {
   );
 
   const menu = q.data;
-  const find = text.trim().toLowerCase();
-  const list = (menu?.items ?? []).filter(
-    (i) =>
-      (cat === 'all' || i.categoryId === cat) &&
-      (state === 'live' ? i.state !== 'archived' : i.state === state) &&
-      (!find || `${i.name.en} ${i.name.te} ${i.description.en}`.toLowerCase().includes(find)),
-  );
+  const find = typed.trim().toLowerCase();
+  const inState = (i: MenuItem) => (state === 'live' ? i.state !== 'archived' : i.state === state);
+  const matches = (i: MenuItem) =>
+    !find || `${i.name.en} ${i.name.te} ${i.description.en}`.toLowerCase().includes(find);
+  const byState = (menu?.items ?? []).filter(inState);
+  const inDiet = byState.filter((i) => diet === 'all' || i.diet === diet);
+  const list = inDiet.filter((i) => (cat === 'all' || i.categoryId === cat) && matches(i));
   const rank = new Map(menu?.categories.map((c, n) => [c.id, n]));
   list.sort((a, b) =>
     sort === 'menu'
@@ -94,33 +107,82 @@ export function MenuPage() {
         a.name.en.localeCompare(b.name.en)
       : (lowestPrice(a) - lowestPrice(b)) * (sort === 'low' ? 1 : -1),
   );
+  const count = (d: MenuItem['diet']) => byState.filter((i) => i.diet === d).length;
+  const places = (menu?.categories ?? [])
+    .map((c) => ({ ...c, here: inDiet.filter((i) => i.categoryId === c.id).length }))
+    .filter((c) => c.here || c.id === cat || (diet === 'all' && !c.archivedCount));
+  const pickDiet = (d: typeof diet) => {
+    setDiet(d);
+    // Veg and Non-Veg have their own categories, so one that is empty here would show nothing.
+    if (cat !== 'all' && !byState.some((i) => i.categoryId === cat && (d === 'all' || i.diet === d)))
+      setCat('all');
+  };
   const clear = () => {
     setText('');
+    setDiet('all');
     setCat('all');
     setState('live');
+    setSort('menu');
   };
+  const filtered = !!find || diet !== 'all' || cat !== 'all' || state !== 'live' || sort !== 'menu';
+  const suggestions = !find
+    ? []
+    : [
+        ...(menu?.categories ?? [])
+          .filter((c) => `${c.name.en} ${c.name.te}`.toLowerCase().includes(find))
+          .slice(0, 2)
+          .map((c) => ({
+            id: c.id,
+            label: c.name.en,
+            note: `Category · ${plural(c.itemCount, 'dish', 'dishes')}`,
+            pick: () => {
+              setText('');
+              setDiet('all');
+              setCat(c.id);
+            },
+          })),
+        ...inDiet
+          .filter((i) => `${i.name.en} ${i.name.te}`.toLowerCase().includes(find))
+          .sort(
+            (a, b) =>
+              Number(b.name.en.toLowerCase().startsWith(find)) -
+              Number(a.name.en.toLowerCase().startsWith(find)),
+          )
+          .slice(0, 7)
+          .map((i) => ({
+            id: i.id,
+            label: i.name.en,
+            note: `${menu?.categories.find((c) => c.id === i.categoryId)?.name.en ?? ''} · ${priceText(i)}`,
+            pick: () => {
+              setCat('all');
+              setText(i.name.en);
+            },
+          })),
+      ];
+  const groups = menu ? findPortionGroups(menu.items.filter((i) => i.state === 'visible')) : [];
+  const sections = (
+    sort === 'menu'
+      ? [
+          { key: 'veg', title: 'Veg', list: list.filter((i) => i.diet === 'veg') },
+          { key: 'non_veg', title: 'Non-Veg', list: list.filter((i) => i.diet === 'non_veg') },
+        ]
+      : [{ key: 'price', title: '', list }]
+  ).filter((x) => x.list.length);
   const add = () => (menu?.categories.length ? setEdit('new') : setOpen('categories'));
 
   return (
     <Page title="Menu Catalogue" sub="Dishes, prices and photos, for waiters and for the public menu.">
-      <section className="toolbar" aria-label="Menu categories">
-        <div className="pills" role="group" aria-label="Filter by category">
-          <button type="button" className="pill" aria-pressed={cat === 'all'} onClick={() => setCat('all')}>
-            <I of={SquaresFour} />
-            All dishes
-          </button>
-          {menu?.categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className="pill"
-              aria-pressed={cat === c.id}
-              onClick={() => setCat(c.id)}
-            >
-              {c.name.en}
-            </button>
-          ))}
-        </div>
+      <section className="toolbar" aria-label="Menu actions">
+        <Seg
+          label="Food type"
+          value={diet}
+          onChange={pickDiet}
+          options={[
+            { value: 'all', label: `All ${menu ? byState.length : ''}` },
+            { value: 'veg', label: `Veg ${menu ? count('veg') : ''}` },
+            { value: 'non_veg', label: `Non-Veg ${menu ? count('non_veg') : ''}` },
+          ]}
+        />
         <div className="acts">
           <Btn icon={Tag} onClick={() => setOpen('categories')} disabled={!menu}>
             Categories
@@ -140,16 +202,21 @@ export function MenuPage() {
         </div>
       </section>
       <section className="card filters">
-        <label className="search">
-          <I of={MagnifyingGlass} />
-          <input
-            type="search"
-            placeholder="Search dishes in English or Telugu"
-            aria-label="Search dishes"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </label>
+        <SuggestBox
+          label="Search dishes"
+          placeholder="Search dishes in English or Telugu"
+          value={typed}
+          onChange={setText}
+          suggestions={suggestions}
+        />
+        <select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value="all">All categories</option>
+          {places.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name.en} ({c.here})
+            </option>
+          ))}
+        </select>
         <select
           aria-label="Filter by state"
           value={state}
@@ -165,7 +232,26 @@ export function MenuPage() {
           <option value="low">Price: low to high</option>
           <option value="high">Price: high to low</option>
         </select>
+        {filtered && (
+          <Btn look="quiet" icon={X} onClick={clear}>
+            Clear all filters
+          </Btn>
+        )}
       </section>
+      {groups.length > 0 && !filtered && (
+        <section className="note" role="status">
+          <I of={Stack} />
+          <div>
+            <b>
+              {groups.length === 1 ? '1 dish is' : `${groups.length} dishes are`} listed once for every
+              portion
+            </b>
+            , such as {groups[0]!.portions[0]!.dish.name.en}. Guests already see each as one dish. You can
+            join them here too, so waiters choose the portion from one dish.
+          </div>
+          <Btn onClick={() => setOpen('portions')}>Look at them</Btn>
+        </section>
+      )}
       {q.isPending ? (
         <section className="grid dishes">
           <Loading label="Loading the menu" />
@@ -174,41 +260,58 @@ export function MenuPage() {
       ) : !menu ? (
         <Failed error={q.error} retry={() => void q.refetch()} busy={q.isFetching} />
       ) : (
-        <section className="grid dishes" aria-label="Dishes">
-          {list.map((i) => (
-            <Card
-              key={i.id}
-              i={i}
-              category={menu.categories.find((c) => c.id === i.categoryId)?.name.en ?? ''}
-              busy={move.isPending}
-              onEdit={() => setEdit(i)}
-              onArchive={() => setArchive(i)}
-              onState={(to) => move.mutate({ item: i, to })}
-            />
+        <>
+          <p className="sr" role="status">
+            {plural(list.length, 'dish', 'dishes')} shown
+          </p>
+          {sections.map((x) => (
+            <section key={x.key} aria-label={x.title ? `${x.title} dishes` : 'Dishes by price'}>
+              {x.title && (
+                <h2 className="cat">
+                  {x.title} <small className="muted">{plural(x.list.length, 'dish', 'dishes')}</small>
+                </h2>
+              )}
+              <div className="grid dishes">
+                {x.list.map((i) => (
+                  <Card
+                    key={i.id}
+                    i={i}
+                    category={menu.categories.find((c) => c.id === i.categoryId)?.name.en ?? ''}
+                    busy={move.isPending}
+                    onEdit={() => setEdit(i)}
+                    onArchive={() => setArchive(i)}
+                    onState={(to) => move.mutate({ item: i, to })}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
-          {list.length === 0 &&
-            (menu.items.length === 0 ? (
-              <Empty
-                icon={BowlFood}
-                title="The menu is empty"
-                action={
-                  <Btn look="primary" icon={Plus} onClick={add}>
-                    {menu.categories.length ? 'Add the first dish' : 'Add the first category'}
-                  </Btn>
-                }
-              >
-                Add categories and dishes here, or import them all from a file.
-              </Empty>
-            ) : (
-              <Empty
-                icon={BowlFood}
-                title="No dishes match"
-                action={<Btn onClick={clear}>Clear filters</Btn>}
-              >
-                Try another category or search word.
-              </Empty>
-            ))}
-        </section>
+          {list.length === 0 && (
+            <section className="grid dishes">
+              {menu.items.length === 0 ? (
+                <Empty
+                  icon={BowlFood}
+                  title="The menu is empty"
+                  action={
+                    <Btn look="primary" icon={Plus} onClick={add}>
+                      {menu.categories.length ? 'Add the first dish' : 'Add the first category'}
+                    </Btn>
+                  }
+                >
+                  Add categories and dishes here, or import them all from a file.
+                </Empty>
+              ) : (
+                <Empty
+                  icon={BowlFood}
+                  title="No dishes match"
+                  action={<Btn onClick={clear}>Clear all filters</Btn>}
+                >
+                  Try another category, food type or search word.
+                </Empty>
+              )}
+            </section>
+          )}
+        </>
       )}
       {edit && menu && (
         <DishEditor
@@ -219,6 +322,7 @@ export function MenuPage() {
         />
       )}
       {open === 'categories' && menu && <Categories menu={menu} onClose={() => setOpen(null)} />}
+      {open === 'portions' && groups.length > 0 && <Portions onClose={() => setOpen(null)} />}
       {open === 'copy' && <CopyMenu others={others} onClose={() => setOpen(null)} />}
       {archive && (
         <Confirm
@@ -257,7 +361,7 @@ function Card({
   return (
     <article className={`card dish${i.state === 'visible' ? '' : ' off'}`}>
       <div className="photo">
-        <Photo url={i.imageUrl} name={i.name.en} icon={BowlFood} />
+        <Photo url={photoOf(i)} name={i.name.en} icon={BowlFood} />
         <span className="badge glass">{category}</span>
         <Badge tone={i.state === 'visible' ? 'available' : i.state === 'hidden' ? 'reserved' : 'idle'}>
           <I of={{ visible: Eye, hidden: EyeSlash, archived: Archive }[i.state]} />
@@ -266,9 +370,9 @@ function Card({
       </div>
       <div className="body">
         <div className="row between top">
-          <h2>
+          <h3>
             <Diet of={i.diet} /> {i.name.en}
-          </h2>
+          </h3>
           <span className="mono price" style={{ whiteSpace: 'nowrap' }}>
             {priceText(i)}
           </span>
@@ -350,6 +454,10 @@ function Categories({ menu, onClose }: { menu: Menu; onClose: () => void }) {
           e.preventDefault();
           const body = api.categoryInput.safeParse({ name: { en, te } });
           if (!body.success) return setError('Enter a name of up to 40 letters');
+          if (isFoodType(body.data.name.en))
+            return setError(
+              'Veg and Non-Veg are food types. Each dish has its own, so name the category itself.',
+            );
           setError('');
           run.mutate(
             editing ? { to: `/${editing}`, method: 'PATCH', body: body.data } : { to: '', body: body.data },
@@ -365,7 +473,14 @@ function Categories({ menu, onClose }: { menu: Menu; onClose: () => void }) {
                   <small>
                     {c.name.te && <span lang="te">{c.name.te} · </span>}
                     {plural(c.itemCount, 'dish', 'dishes')}
+                    {c.archivedCount > 0 && `, ${c.archivedCount} archived`}
+                    {c.itemCount + c.archivedCount > 0 && ''}
                   </small>
+                  {isFoodType(c.name.en) && (
+                    <small className="why">
+                      This is a food type, not a category. Give its dishes a real category, such as Starters.
+                    </small>
+                  )}
                 </div>
                 <div className="qty">
                   <IconBtn
@@ -395,9 +510,11 @@ function Categories({ menu, onClose }: { menu: Menu; onClose: () => void }) {
                     label={
                       c.itemCount
                         ? `${c.name.en} still has dishes, so it cannot be removed`
-                        : `Remove ${c.name.en}`
+                        : c.archivedCount
+                          ? `${c.name.en} still has archived dishes, so it cannot be removed`
+                          : `Remove ${c.name.en}`
                     }
-                    disabled={c.itemCount > 0 || run.isPending}
+                    disabled={c.itemCount + c.archivedCount > 0 || run.isPending}
                     onClick={() => run.mutate({ to: `/${c.id}/remove` })}
                   />
                 </div>
@@ -457,7 +574,10 @@ function CopyMenu({ others, onClose }: { others: { id: string; name: string }[];
     refresh: ['menu'],
     done: (r) => {
       onClose();
-      toast(`${plural(r.items, 'dish', 'dishes')} copied${r.skipped ? `, ${r.skipped} already here` : ''}`);
+      toast(
+        `${plural(r.items, 'dish', 'dishes')} copied${r.skipped ? `, ${r.skipped} already here` : ''}${r.archived ? `. ${r.archived} of those are archived here, so guests do not see them` : ''}`,
+        { slow: r.archived > 0 },
+      );
     },
   });
   return (
@@ -485,5 +605,62 @@ function CopyMenu({ others, onClose }: { others: { id: string; name: string }[];
       </p>
       <p className="muted">After copying, each outlet changes its own prices and dishes.</p>
     </Confirm>
+  );
+}
+
+/** Joins "Soup", "Soup (1/2)" and "Soup (2/4)" into one dish with portions. Past bills keep their names. */
+function Portions({ onClose }: { onClose: () => void }) {
+  const { path } = useOutlet();
+  const q = useOutletQuery(api.portionGroups, ['menu', 'portions'], '/menu/portions');
+  const [off, setOff] = useState<string[]>([]);
+  const ids = (q.data?.groups ?? []).map((g) => g.itemId).filter((x) => !off.includes(x));
+  const run = useAction(() => post(api.joinResult, `${path}/menu/portions`, { itemIds: ids }), {
+    refresh: ['menu'],
+    done: (r) => {
+      onClose();
+      toast(`${plural(r.dishes, 'dish', 'dishes')} now have portions`);
+    },
+  });
+  return (
+    <Dialog
+      title="Join portions into one dish"
+      sub="Prices do not change. The extra entries are archived, and past bills stay as they are."
+      onClose={onClose}
+    >
+      <div className="d-body">
+        {q.isError ? (
+          <Failed error={q.error} retry={() => void q.refetch()} busy={q.isFetching} />
+        ) : !q.data ? (
+          <>
+            <Loading />
+            <Skeleton count={4} height={64} />
+          </>
+        ) : (
+          q.data.groups.map((g) => (
+            <label className="choice" key={g.itemId}>
+              <input
+                type="checkbox"
+                checked={!off.includes(g.itemId)}
+                onChange={(e) =>
+                  setOff(e.target.checked ? off.filter((x) => x !== g.itemId) : [...off, g.itemId])
+                }
+              />
+              <span>
+                <b>{g.name}</b>
+                <small>
+                  {g.category} · {g.portions.map((p) => `${p.label} ${formatPaise(p.pricePaise)}`).join(', ')}
+                </small>
+              </span>
+            </label>
+          ))
+        )}
+      </div>
+      <footer className="d-foot">
+        <Btn onClick={onClose}>Not now</Btn>
+        <Btn look="primary" busy={run.isPending} disabled={!ids.length} onClick={() => run.mutate(undefined)}>
+          Join {plural(ids.length, 'dish', 'dishes')}
+        </Btn>
+      </footer>
+    </Dialog>
   );
 }

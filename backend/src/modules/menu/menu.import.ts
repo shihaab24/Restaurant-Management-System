@@ -1,5 +1,13 @@
-import { api, parseRupees, type ImportResult, type ItemInput } from '@ahvanam/shared';
-import { inTransaction } from '../../common/db.js';
+import {
+  api,
+  cleanText,
+  dietOf,
+  nameKey,
+  parseRupees,
+  type ImportResult,
+  type ItemInput,
+} from '@ahvanam/shared';
+import { inTransaction, newId } from '../../common/db.js';
 import { rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
 import { audit } from '../audit/audit.js';
@@ -67,9 +75,10 @@ const DIET: Record<string, ItemInput['diet']> = {
   'non veg': 'non_veg',
   non_veg: 'non_veg',
   nonveg: 'non_veg',
-  egg: 'egg',
+  // Egg dishes count as non-veg.
+  egg: 'non_veg',
 };
-const key = (...v: string[]) => v.map((x) => x.trim().toLowerCase()).join('\u0000');
+const key = (...v: string[]) => v.map(nameKey).join('\u0000');
 
 interface Draft {
   line: number;
@@ -77,21 +86,36 @@ interface Draft {
   input: ItemInput;
 }
 /** One row per dish, plus one row for each further portion and each add-on. */
-export function readMenuFile(csv: string): { drafts: Draft[]; problems: ImportResult['problems'] } {
+export function readMenuFile(csv: string): {
+  drafts: Draft[];
+  problems: ImportResult['problems'];
+  notes: string[];
+} {
   const problems: ImportResult['problems'] = [];
+  const notes: string[] = [];
   const [head, ...rows] = parseCsv(csv);
   const names = (head?.cells ?? []).map((h) => h.toLowerCase().replace(/[\s-]+/g, '_'));
   const missing = REQUIRED.filter((c) => !names.includes(c));
   if (missing.length)
     return {
       drafts: [],
+      notes,
       problems: [{ line: 1, message: `The first row needs these columns: ${missing.join(', ')}` }],
     };
+  const unused = names.flatMap((n, i) =>
+    COLUMNS.some((c) => c === n) || rows.every((r) => !r.cells[i])
+      ? []
+      : [head!.cells[i] || `column ${i + 1}`],
+  );
+  if (unused.length)
+    notes.push(
+      `${unused.length === 1 ? 'This column is' : 'These columns are'} not used: ${unused.join(', ')}`,
+    );
   const drafts = new Map<string, Draft>();
   for (const { line, cells } of rows) {
-    const r = Object.fromEntries(COLUMNS.map((c) => [c, cells[names.indexOf(c)] ?? ''])) as Row;
+    const r = Object.fromEntries(COLUMNS.map((c) => [c, cleanText(cells[names.indexOf(c)] ?? '')])) as Row;
     const say = (message: string) => problems.push({ line, message });
-    const pricePaise = parseRupees(r.price.replace(/[₹,\s]/g, ''));
+    const pricePaise = parseRupees(r.price);
     if (!r.category || !r.name) {
       say('Category and name are needed on every row');
       continue;
@@ -117,6 +141,7 @@ export function readMenuFile(csv: string): { drafts: Draft[]; problems: ImportRe
           categoryId: '0'.repeat(24),
           diet,
           imageUrl: null,
+          imageLink: null,
           displayOrder: drafts.size,
           choiceLabel: null,
           pricePaise: null,
@@ -134,12 +159,27 @@ export function readMenuFile(csv: string): { drafts: Draft[]; problems: ImportRe
     } else if (i.pricePaise !== null || i.options.length) say(`${r.name} is listed twice in ${r.category}`);
     else i.pricePaise = pricePaise;
   }
+  const longCategories = new Set<string>();
   for (const d of drafts.values()) {
+    if (d.input.choiceLabel && d.input.pricePaise !== null)
+      problems.push({
+        line: d.line,
+        message: `${d.input.name.en}: it has a plain price and also portions. Give the plain price a portion name, such as Full.`,
+      });
+    const category = api.categoryInput.safeParse({ name: d.category });
+    if (category.success) d.category = category.data.name;
+    else if (!longCategories.has(key(d.category.en))) {
+      longCategories.add(key(d.category.en));
+      problems.push({
+        line: d.line,
+        message: `Category ${d.category.en.slice(0, 40)}: ${category.error.issues[0]!.message}`,
+      });
+    }
     const checked = api.itemInput.safeParse(d.input);
     if (checked.success) d.input = checked.data;
     else problems.push({ line: d.line, message: `${d.input.name.en}: ${checked.error.issues[0]!.message}` });
   }
-  return { drafts: [...drafts.values()], problems };
+  return { drafts: [...drafts.values()], problems, notes };
 }
 
 const comparable = (
@@ -153,7 +193,7 @@ const comparable = (
   return JSON.stringify([
     w(i.name),
     w(i.description),
-    i.diet,
+    dietOf(i.diet),
     w(i.choiceLabel),
     i.pricePaise,
     o(i.options),
@@ -161,20 +201,33 @@ const comparable = (
   ]);
 };
 
-/** A dry run shows every change and saves nothing. Running the same file twice changes nothing the second time. */
+/**
+ * A dry run shows every change and saves nothing. Dishes are matched by name, so running the same file twice
+ * changes nothing the second time. That also makes it safe to try again when an answer never arrived.
+ * Everything is saved in a few large steps, because one step per dish takes minutes on a distant database.
+ */
 export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promise<ImportResult> {
-  const { drafts, problems } = readMenuFile(csv);
+  const { drafts, problems, notes } = readMenuFile(csv);
   if (!dryRun && problems.length)
     throw rule('IMPORT_HAS_PROBLEMS', 'Fix the problems in the file first', { problems });
+  const loaded = [...notes];
   return inTransaction(async (tx) => {
+    // The work may run again after a clash, so it starts from the same notes each time.
+    const notes = [...loaded];
     const cats: CategoryDoc[] = await categories.find(s, {}, tx);
     const existing = await items.find(s, {}, tx);
     let order = Math.max(-1, ...cats.map((c) => c.order)) + 1;
     const rows: ImportResult['rows'] = [];
+    const newCategories: CategoryDoc[] = [];
+    const newItems: Parameters<typeof items.createMany>[1] = [];
+    const changes: Parameters<typeof items.updateEach>[1] = [];
     for (const { category, input } of drafts) {
       let cat = cats.find((c) => key(c.name.en) === key(category.en));
-      const current =
-        cat && existing.find((i) => i.categoryId.equals(cat!._id) && key(i.name.en) === key(input.name.en));
+      const matches = cat
+        ? existing.filter((i) => i.categoryId.equals(cat!._id) && key(i.name.en) === key(input.name.en))
+        : [];
+      // An archived dish is only a match when no dish on the menu has the name.
+      const current = matches.find((i) => i.state !== 'archived') ?? matches[0];
       const action = !current
         ? 'create'
         : comparable(current) ===
@@ -185,6 +238,7 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
         o.map((x) => ({ name: x.name.en, pricePaise: x.pricePaise }));
       rows.push({
         action,
+        archived: current?.state === 'archived',
         category: category.en,
         name: input.name.en,
         telugu: input.name.te,
@@ -194,8 +248,16 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
       });
       if (dryRun || action === 'unchanged') continue;
       if (!cat) {
-        cat = await categories.create(s, { name: category, order: order++ }, tx);
+        cat = {
+          _id: newId(),
+          organizationId: s.organizationId,
+          outletId: s.outletId,
+          name: category,
+          nameKey: nameKey(category.en),
+          order: order++,
+        };
         cats.push(cat);
+        newCategories.push(cat);
       }
       const reuse = (o: ItemInput['options'], old: ItemDoc['options'] = []) =>
         o.map((x) => ({
@@ -207,21 +269,30 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
           ...input,
           categoryId: String(cat._id),
           imageUrl: current?.imageUrl ?? null,
+          imageLink: current?.imageLink ?? null,
           displayOrder: current?.displayOrder ?? input.displayOrder,
           options: reuse(input.options, current?.options),
           addOns: reuse(input.addOns, current?.addOns),
         },
         current,
       );
-      if (current) await items.update(s, { _id: current._id }, { $set: fields }, tx);
-      else existing.push(await items.create(s, { ...fields, state: 'visible' }, tx));
+      if (current) changes.push({ id: current._id, change: { $set: fields, $inc: { version: 1 } } });
+      else newItems.push({ ...fields, state: 'visible' });
     }
+    await categories.createMany(s, newCategories, tx);
+    await items.createMany(s, newItems, tx);
+    await items.updateEach(s, changes, tx);
+    const archived = rows.filter((r) => r.archived).length;
+    if (archived)
+      notes.push(
+        `${archived === 1 ? '1 dish in the file is' : `${archived} dishes in the file are`} archived here. They stay archived until you restore them.`,
+      );
     const counts = { create: 0, update: 0, unchanged: 0 };
     rows.forEach((r) => counts[r.action]++);
     if (!dryRun) {
       await audit(tx, s, 'menu.imported', s.outletId, { after: counts });
       tx.emit('menu.item.changed', s.outletId, s.outletId);
     }
-    return { dryRun, rows, problems, counts };
+    return { dryRun, rows, problems, notes, counts };
   });
 }

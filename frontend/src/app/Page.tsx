@@ -102,20 +102,15 @@ function Profile() {
   }, [open]);
   return (
     <div className="pop-w me" ref={ref}>
-      <button
-        type="button"
-        className="profile"
-        aria-expanded={open}
-        aria-label={`Account menu for ${me.name}`}
-        onClick={() => setOpen(!open)}
-      >
+      <button type="button" className="profile" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="avatar me-a" style={{ display: 'grid' }} aria-hidden>
           {initials(me.name)}
         </span>
-        <span>
-          <b>{me.name}</b>
-          <small>{ROLE_NAMES[role]}</small>
+        <span aria-hidden>
+          <b>{me.name}</b> <small>{ROLE_NAMES[role]}</small>
         </span>
+        {/* Kept apart, because the name itself is hidden on small screens. */}
+        <span className="sr">{me.name}, account menu</span>
         <CaretDown className="i" />
       </button>
       {open && (

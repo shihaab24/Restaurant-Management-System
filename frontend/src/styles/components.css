@@ -1031,7 +1031,7 @@ button.tag:hover {
   --t: var(--billing);
   --f: var(--billing-bg);
 }
-.table-card h3 {
+.table-card h2 {
   font-size: 18px;
   line-height: 26px;
   color: var(--title);
@@ -1183,7 +1183,7 @@ button.tag:hover {
   gap: 8px;
   align-content: start;
 }
-.dish h2 {
+.dish h3 {
   font-size: 18px;
   line-height: 24px;
   overflow-wrap: anywhere;
@@ -2063,7 +2063,7 @@ dialog::backdrop {
   flex: 1;
   font-size: 13px;
 }
-.note .btn {
+.note .btn:not(.primary, .danger) {
   color: var(--ink);
 }
 .drawer h3 {
@@ -2418,7 +2418,7 @@ input[type='radio'] {
   .chart.top {
     grid-column: span 12;
   }
-  .profile span,
+  .profile span:not(.sr, .avatar),
   .profile .i {
     display: none;
   }

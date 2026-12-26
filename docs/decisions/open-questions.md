@@ -14,10 +14,14 @@ Logged during the autonomous build of specs 001 to 013 (§22.1). Each one was se
 | 8 | 001 | What does the quick search in the design cover? | Pages, tables and dishes the person may see, and a link to search bills. |
 | 9 | 011 | Is the bill total rounded to the rupee? | It is an outlet setting. The demo has it on. **Please ask the accountant.** |
 | 10 | 009 | Should the running total on a table include GST? | Yes, once GST is set up. It is marked as an estimate. |
-| 11 | 009 | §4 does not let a cashier send orders. Is that right for quiet hours with no waiter? | A cashier cannot send orders. An admin can. |
+| 11 | 009 | §4 did not let a cashier send orders. Is that right for quiet hours with no waiter? | **Answered by the bug sheet (rows 56, 57):** a cashier can take orders. |
 | 12 | 010 | Does the kitchen need a printed note for a cancelled item? | No print. The app reminds the cashier to tell the kitchen, as §2 says it is told verbally. |
 | 13 | 001 | Where will the system be hosted? | Not chosen. It must be in India, support long WebSocket connections, and serve the app and API from the same site. |
 | 14 | 001 | §23.1 mentions `ahwanam-phase-1-2-spec.md`. Is there a copy? | The file was not in the project. Specs 001 to 004 follow the constitution instead. |
+| 15 | 003 | Anyone who knows a staff email can use up its codes and keep that person out for a day (bug sheet row 108). May a device that signed in before still ask for a code? | Not changed, because the limit is a written security rule (§12). **The owner has to approve a new rule.** |
+| 16 | 012 | A bill made after midnight on 31 March gets a number of the new year, but counts in the old year's report (row 76). Which date decides? | Not changed. Close the day before midnight on 31 March. **Please ask the accountant.** |
+| 17 | 006 | Which GST rates may an outlet choose? | 0, 5, 12, 18, 28 and 40%. **Please ask the accountant.** |
+| 18 | 005 | On the live menu some soups have "(1/2)" next to the full dish, and it costs **more**. Is that half a portion, or "one by two"? | Guests see it as a portion named `1/2`, with the price that was typed. Nothing is renamed. |
 
 ## Decisions made while building
 
@@ -25,3 +29,6 @@ Logged during the autonomous build of specs 001 to 013 (§22.1). Each one was se
 - **Photos on disk.** With placeholder ImageKit keys, photos are kept in `backend/.data/media`. Production refuses to start this way.
 - **Late email.** Emails are saved with the change that caused them and sent after it, so an email problem never blocks a sale.
 - **Public menu caching.** Browsers check with the server on every load. The first version allowed 5 minutes of old content, and the browser tests showed a guest still seeing a hidden dish.
+- **Egg dishes.** Older dishes and orders saved as `egg` are read as non-veg. The stored records are not rewritten.
+- **Portions on the public menu.** Dishes whose names differ only by a portion, such as `(1/2)` or `HALF`, are shown to guests as one dish. The stored dishes stay separate until an admin uses "Join portions".
+- **Photo links.** A pasted address is shown straight from its website (constitution 1.6). The server no longer downloads it.
