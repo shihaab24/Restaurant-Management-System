@@ -143,11 +143,13 @@ function Menu({ data, w, lang }: { data: PublicMenu | undefined; w: MenuWords; l
 
   const scope: Food = food ?? 'all';
   const groups = useMemo(() => (data ? arrange(data, scope) : []), [data, scope]);
-  const everywhere = useMemo(() => (data ? arrange(data, 'all').flatMap((g) => g.places) : []), [data]);
   const count = groups.reduce((n, g) => n + g.places.reduce((m, p) => m + p.items.length, 0), 0);
 
+  // A category with nothing for the chosen food, as in an old link, is no dead end: the categories are shown.
+  const place = groups.flatMap((g) => g.places).find((p) => p.id === picked);
+
   // The welcome page, the categories and one category are three pages, so the phone's Back button works.
-  const page = food === null ? 'start' : picked ? `in-${picked}` : 'all';
+  const page = food === null ? 'start' : picked && (place || !data) ? `in-${picked}` : 'all';
   useLayoutEffect(() => {
     const key = page;
     window.scrollTo(0, how === NavigationType.Pop ? (spots.get(key) ?? 0) : 0);
@@ -176,15 +178,19 @@ function Menu({ data, w, lang }: { data: PublicMenu | undefined; w: MenuWords; l
     if (picked && (at.state as { inside?: boolean } | null)?.inside) void go(-1);
     else if (picked) void setParams({ food: scope });
   };
-  const change = (f: Food) =>
+  // Another food type opens its own categories, also from inside a category. A search stays.
+  const change = (f: Food) => {
+    if (f === scope) return;
     void setParams(
       (now) => {
         const p = new URLSearchParams(now);
         p.set('food', f);
+        p.delete('in');
         return p;
       },
       { replace: true, state: at.state as unknown },
     );
+  };
   const search = (v: string) => {
     setText(v);
     void setParams(
@@ -211,10 +217,8 @@ function Menu({ data, w, lang }: { data: PublicMenu | undefined; w: MenuWords; l
   if (food === null)
     return <Welcome data={data} w={w} lang={lang} heading={top} onPick={(f) => open({ food: f })} />;
 
-  const place = groups.flatMap((g) => g.places).find((p) => p.id === picked);
-  const empty = picked && !place ? everywhere.find((p) => p.id === picked) : undefined;
   const finding = !!text.trim();
-  const inside = !!(place ?? empty) && !finding;
+  const inside = !!place && !finding;
   return (
     <>
       <header className="hd">
@@ -306,15 +310,6 @@ function Menu({ data, w, lang }: { data: PublicMenu | undefined; w: MenuWords; l
               ))}
             </div>
           </>
-        ) : empty && scope !== 'all' ? (
-          <Nothing title={w.noFood[scope]} heading={top}>
-            <button type="button" className="pri" onClick={() => change('all')}>
-              {w.showAll}
-            </button>
-            <button type="button" className="sec" onClick={back}>
-              {w.back}
-            </button>
-          </Nothing>
         ) : count === 0 ? (
           <Nothing
             title={data.items.length && scope !== 'all' ? w.noFood[scope] : w.empty}
@@ -361,7 +356,7 @@ function Menu({ data, w, lang }: { data: PublicMenu | undefined; w: MenuWords; l
         {data && data.items.length > 0 && !finding && <p className="hint">{w.note}</p>}
         {data?.outlet.reviewUrl && !finding && <Review url={data.outlet.reviewUrl} label={w.review} />}
       </main>
-      {data && count > 0 && (picked || finding) && (
+      {data && count > 0 && (place || finding) && (
         <button type="button" className="fab" aria-haspopup="dialog" onClick={() => setSheet('jump')}>
           <SquaresFour size={19} weight="fill" aria-hidden />
           {w.jump}
