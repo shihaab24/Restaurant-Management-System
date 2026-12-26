@@ -13,7 +13,6 @@ import { now } from '../../common/clock.js';
 import { inTransaction, newId, oid, type Id, type Tenant, type Tx } from '../../common/db.js';
 import { AppError, conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
-import { audit } from '../audit/audit.js';
 import { dayService, startOnOpenDay } from '../days/day.service.js';
 import { outletService, taxConfig } from '../outlets/outlet.service.js';
 import { tables, type TableDoc } from '../tables/table.model.js';
@@ -241,7 +240,6 @@ export const sessionService = {
       const [target, ...others] = live;
       if (!target) {
         await lockTables(tx, s, all, newId());
-        await audit(tx, s, 'table.merged', all[0]!._id, { after: { tables: groupLabel(all) } });
         tx.emit('table.session.updated', s.outletId, all[0]!._id);
         return;
       }
@@ -266,9 +264,6 @@ export const sessionService = {
           ...(first && { replacesBillId: first, alsoReplaces: more }),
         },
       });
-      await audit(tx, s, 'table.merged', target._id, {
-        after: { tables: groupLabel(all), mergedSessions: others.map((o) => o._id) },
-      });
       announce(tx, merged);
     });
   },
@@ -284,7 +279,6 @@ export const sessionService = {
       if (current.tableIds.length < 2) throw rule('NOT_MERGED', 'This table is not merged');
       const after = await changeSession(tx, s, id, expectedVersion, { $pull: { tableIds: table._id } });
       await lockTables(tx, s, [table], null);
-      await audit(tx, s, 'table.unmerged', after._id, { after: { removed: table.label } });
       announce(tx, after);
     });
     return sessionService.get(s, id);
@@ -295,7 +289,6 @@ export const sessionService = {
       if (!table) throw notFound('That table');
       if (!table.groupId) throw rule('NOT_MERGED', 'This table is not merged');
       await leaveGroup(tx, s, table);
-      await audit(tx, s, 'table.unmerged', table._id, { after: { removed: table.label } });
       tx.emit('table.session.updated', s.outletId, table._id);
     });
   },
@@ -324,10 +317,6 @@ export const sessionService = {
         },
         tx,
       );
-      await audit(tx, s, 'order.item_cancelled', ticket._id, {
-        reason: input.reason,
-        after: { token: ticket.token, name: line.name, quantity: input.quantity },
-      });
       tx.emit('order.item.cancelled', s.outletId, session._id, session.version);
     });
     return sessionService.get(s, id);
@@ -340,7 +329,6 @@ export const sessionService = {
       });
       if (billable(await tickets.find(s, { sessionId: session._id }, tx)).length)
         throw rule('HAS_BILLABLE_ITEMS', 'There are items to bill. Generate the bill, or cancel them first.');
-      await audit(tx, s, 'table.released', session._id);
       announce(tx, session);
     });
     return { ok: true as const };

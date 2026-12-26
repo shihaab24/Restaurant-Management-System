@@ -10,7 +10,6 @@ import {
 import { inTransaction, newId } from '../../common/db.js';
 import { rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
-import { audit } from '../audit/audit.js';
 import { categories, items, type CategoryDoc, type ItemDoc, type Words } from './menu.models.js';
 import { itemFields } from './menu.service.js';
 
@@ -320,7 +319,6 @@ export async function importMenu(s: Staff, csv: string, dryRun: boolean): Promis
     const counts = { create: 0, update: 0, unchanged: 0 };
     rows.forEach((r) => counts[r.action]++);
     if (!dryRun) {
-      await audit(tx, s, 'menu.imported', s.outletId, { after: counts });
       tx.emit('menu.item.changed', s.outletId, s.outletId);
     }
     return { dryRun, rows, problems, notes, counts };

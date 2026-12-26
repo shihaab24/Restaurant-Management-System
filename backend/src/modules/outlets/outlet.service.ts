@@ -6,7 +6,7 @@ import { inTransaction, type Tenant, type Tx } from '../../common/db.js';
 import type { Staff } from '../../common/http.js';
 import { conflict, notFound, rule } from '../../common/errors.js';
 import { assertStoredImage } from '../../integrations/images/images.js';
-import { audit } from '../audit/audit.js';
+import { audit, type AuditAction } from '../audit/audit.js';
 import { usedPrefix } from '../billing/bill.models.js';
 import { organizations } from '../organizations/organization.repository.js';
 import type { OutletDoc, TaxDoc } from './outlet.model.js';
@@ -145,7 +145,7 @@ export const onOutletChange = (fn: () => void): void => void listeners.push(fn);
 
 async function change(
   s: Staff,
-  action: string,
+  action: AuditAction,
   after: unknown,
   expectedVersion: number | undefined,
   update: (o: OutletDoc, tx: Tx) => object | Promise<object>,

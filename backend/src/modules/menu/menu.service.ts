@@ -4,7 +4,6 @@ import { inTransaction, newId, oid, type Id, type Tenant, type Tx } from '../../
 import { conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
 import { assertStoredImage } from '../../integrations/images/images.js';
-import { audit } from '../audit/audit.js';
 import { categories, items, type CategoryDoc, type ItemDoc, type OptionDoc } from './menu.models.js';
 
 const same = (a: string, b: string) => nameKey(a) === nameKey(b);
@@ -109,7 +108,6 @@ export const menuService = {
             tx,
           );
       if (!saved) throw notFound('That category');
-      await audit(tx, s, id ? 'menu.category.updated' : 'menu.category.created', saved._id, { after: input });
       tx.emit('menu.item.changed', s.outletId, saved._id);
     });
     return menuService.get(s);
@@ -119,7 +117,6 @@ export const menuService = {
       for (const [order, id] of ids.entries())
         if (!(await categories.update(s, { _id: oid(id) }, { $set: { order } }, tx)))
           throw notFound('That category');
-      await audit(tx, s, 'menu.categories.reordered', s.outletId, { after: ids });
       tx.emit('menu.item.changed', s.outletId, s.outletId);
     });
     return menuService.get(s);
@@ -138,7 +135,6 @@ export const menuService = {
           `Move the ${n === 1 ? '1 dish' : `${n} dishes`} in ${c.name.en} first${archived ? ` (${archived} archived)` : ''}.`,
         );
       await categories.remove(s, c._id, tx);
-      await audit(tx, s, 'menu.category.removed', c._id, { before: c.name });
       tx.emit('menu.item.changed', s.outletId, c._id);
     });
     return menuService.get(s);
@@ -148,7 +144,6 @@ export const menuService = {
     return inTransaction(async (tx) => {
       await checkItem(tx, s, input);
       const made = await items.create(s, { ...itemFields(input), state: 'visible' }, tx);
-      await audit(tx, s, 'menu.item.created', made._id, { after: itemDto(made) });
       tx.emit('menu.item.changed', s.outletId, made._id);
       return itemDto(made);
     });
@@ -169,10 +164,6 @@ export const menuService = {
         { $set: itemFields(input, before), $inc: { version: 1 } },
         tx,
       );
-      await audit(tx, s, 'menu.item.updated', before._id, {
-        before: itemDto(before),
-        after: itemDto(after!),
-      });
       tx.emit('menu.item.changed', s.outletId, before._id);
       return itemDto(after!);
     });
@@ -192,7 +183,6 @@ export const menuService = {
         },
         tx,
       );
-      await audit(tx, s, 'menu.item.state_changed', before._id, { before: before.state, after: state });
       tx.emit('menu.item.changed', s.outletId, before._id);
       return itemDto(after!);
     });
@@ -251,7 +241,6 @@ export const menuService = {
         }
       }
       await items.createMany(s, fresh, tx);
-      await audit(tx, s, 'menu.copied', s.outletId, { after: { from: from.outletId, ...result } });
       tx.emit('menu.item.changed', s.outletId, s.outletId);
       return result;
     });
@@ -315,9 +304,6 @@ export const menuService = {
         tx,
       );
       const result = { dishes: groups.length, archived: archived.length };
-      await audit(tx, s, 'menu.portions.joined', s.outletId, {
-        after: { ...result, dishIds: itemIds, archivedIds: archived.map(String) },
-      });
       tx.emit('menu.item.changed', s.outletId, s.outletId);
       return result;
     });

@@ -48,7 +48,22 @@ const session = new Schema<SessionDoc>(
 // The database itself refuses a second active session on any table (§8).
 session.index({ outletId: 1, tableIds: 1 }, { unique: true, partialFilterExpression: { active: true } });
 export const Session = model<SessionDoc>('Session', session);
-export const sessions = tenantRepository(Session);
+export const sessions = {
+  ...tenantRepository(Session),
+  /**
+   * Parties that ended, except those of one day. The bill and the orders hold everything that history and
+   * reports show. Only reopening a voided bill needs the party itself.
+   */
+  removeEnded: async (t: Tenant, exceptDayId: Id): Promise<number> =>
+    (
+      await Session.deleteMany({
+        organizationId: t.organizationId,
+        outletId: t.outletId,
+        active: false,
+        dayId: { $ne: exceptDayId },
+      })
+    ).deletedCount,
+};
 
 export interface CancellationDoc {
   quantity: number;

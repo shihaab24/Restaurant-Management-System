@@ -236,9 +236,6 @@ export const billService = {
       });
       for (const old of [session.replacesBillId, ...(session.alsoReplaces ?? [])])
         if (old) await bills.update(s, { _id: old }, { $set: { replacedById: bill._id } }, tx);
-      await audit(tx, s, 'bill.issued', bill._id, {
-        after: { invoiceNumber: bill.invoiceNumber, totalPaise: bill.totalPaise },
-      });
       tx.emit('billing.bill.issued', s.outletId, bill._id, session.version);
       tx.emit('table.session.updated', s.outletId, session._id, session.version);
       return bill;
@@ -252,14 +249,11 @@ export const billService = {
     return inTransaction(async (tx) => {
       const b = await bills.update(s, { _id: oid(id) }, { $inc: { printCount: 1 } }, tx);
       if (!b) throw notFound('That bill');
-      await audit(tx, s, b.printCount > 1 ? 'bill.reprinted' : 'bill.printed', b._id, {
-        after: { invoiceNumber: b.invoiceNumber, copy: b.printCount },
-      });
       return { duplicate: b.printCount > 1, printCount: b.printCount };
     });
   },
 
-  /** The paper did not come out, so the next print is not a second copy. Both steps stay in the audit log. */
+  /** The paper did not come out, so the next print is not a second copy. This stays in the audit log. */
   async printFailed(s: Staff, id: string) {
     return inTransaction(async (tx) => {
       const b = await bills.update(
@@ -355,19 +349,8 @@ export const billService = {
           requestHash: '-',
         });
         await bills.update(s, { _id: b._id }, { $set: { replacedById: corrected._id } }, tx);
-        await audit(tx, s, 'bill.issued', corrected._id, {
-          after: {
-            invoiceNumber: corrected.invoiceNumber,
-            replaces: b.invoiceNumber,
-            totalPaise: corrected.totalPaise,
-          },
-        });
         tx.emit('billing.bill.issued', s.outletId, corrected._id);
       }
-      await audit(tx, s, 'bill.voided', b._id, {
-        reason: input.reason,
-        after: { invoiceNumber: b.invoiceNumber, action: input.action },
-      });
       const outcome = corrected
         ? `Corrected bill ${corrected.invoiceNumber} was issued`
         : input.action === 'reopen'

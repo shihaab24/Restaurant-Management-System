@@ -4,6 +4,7 @@ import { io as connect } from 'socket.io-client';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { FloorTable, LiveEvent } from '@ahvanam/shared';
 import { AuditLog } from '../src/modules/audit/audit.js';
+import { Day } from '../src/modules/days/day.model.js';
 import { Session, Ticket } from '../src/modules/sessions/session.models.js';
 import { attachSockets } from '../src/realtime/socket.js';
 import { app, key, oid, restaurant, travel, until, useDatabase, type TestRestaurant } from './harness.js';
@@ -202,7 +203,7 @@ describe('business day (§9)', () => {
     const opens = await Promise.all([r.cashier.post('/days/open'), r.admin.post('/days/open')]);
     expect(opens.map((x) => x.status)).toEqual([200, 200]);
     expect(opens.filter((x) => x.body.alreadyDone)).toHaveLength(1);
-    expect(await AuditLog.countDocuments({ outletId: r.outlet.outletId, action: 'day.opened' })).toBe(2);
+    expect(await Day.countDocuments({ outletId: r.outlet.outletId })).toBe(2);
   });
   it('cannot close over an open table, even when an order arrives at that moment', async () => {
     const { day } = await r.floor();

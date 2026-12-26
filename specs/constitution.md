@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 1.6 (amended) |
+| Version | 1.7 (amended) |
 | Date | 26 December 2026 |
 | First client | Ahvanam Restaurant, Bangalore, India |
 | Method | Spec-driven development with AI coding agents |
@@ -323,6 +323,7 @@ Read-only. Search by invoice number, token, table, date, staff and amount. Pagin
 - Send with **Nodemailer** behind a provider interface, so the provider can change by configuration.
 - Pilot: a dedicated Gmail account with an app password. It is free but **limited** (about 500 recipients per day for a personal account). Never use a staff member's personal mailbox.
 - Except OTP, save a notification record in the same transaction as the action; an in-process worker sends it, retries 3 times, then marks it failed. A failed email never blocks the action.
+- The record is removed as soon as the email is sent. One that could not be sent stays for 30 days, and a failed invite until the person is invited again, so an admin can send it again.
 - OTP is sent directly and never stored with its code.
 - Admin can see and resend failed invites. Non-production sends only to allow-listed addresses.
 
@@ -412,16 +413,17 @@ React SPA ──REST──▶ Express API ──▶ MongoDB (source of truth)
 | `menuCategories` | Names, order | per outlet |
 | `menuItems` | Names (en, te), portions, add-ons, image, state | per outlet |
 | `businessDays` | Date, opened/closed by and at | unique (outlet, business date) |
-| `tableSessions` | Tables, status, times, version | **unique (outlet, tableIds) where active** |
+| `tableSessions` | Tables, status, times, version. Ended ones only of the latest business day | **unique (outlet, tableIds) where active** |
 | `orderTickets` | Token, serving table, line snapshots, cancellations | unique idempotency key and token |
 | `bills` | Number, snapshots, totals, status, replaces | unique (outlet, year, number); one unvoided bill per session |
 | `counters` | Atomic number sequences | unique (outlet, scope, key) |
-| `notifications` | Template, recipient, status, attempts | unique dedupe key |
-| `auditLogs` | Actor, action, before/after, reason | append-only |
+| `notifications` | Emails that are waiting or could not be sent: template, recipient, status, attempts | unique dedupe key |
+| `auditLogs` | Actor, action, before/after, reason, only for changes that no other record shows (settings and GST, staff access, a reopened day, a print taken back, a stolen sign-in) | append-only; removed after one year |
 
 - Store UTC; display in the outlet timezone (`Asia/Kolkata`).
 - Snapshot names, prices, tax rates, table labels and staff names on tickets and bills.
-- Archive instead of deleting anything referenced by history.
+- Archive instead of deleting anything referenced by history. Orders, bills and business days are never removed.
+- Remove what nothing reads any more: every hour the server removes ended table sessions of earlier days, emails that were sent, and audit entries that only repeat an order, a bill or a day.
 - No ever-growing arrays. Schema changes need tested migrations.
 
 ---
@@ -693,3 +695,4 @@ The order number shows the default sequence. Specs may run in parallel only when
 | 1.4 | Added §19.1: the design screens set the look, this document sets the behaviour. Settled the known differences and listed the screens still to be designed. No business rule changed |
 | 1.5 | Added §22.1: autonomous build mode for the first build of specs 001–013, with human review at the end |
 | 1.6 | From the team's bug sheet (see `BUG_TRIAGE.md`): cashiers may take orders (§4); egg counts as non-veg (§7); a pasted photo address is used directly (§7); tables can be removed (§8); a forgotten day can be closed and today opened in one step (§9). Needs Product Owner approval with the merge |
+| 1.7 | From the owner, to stay longer on the free database plan: ended table sessions, sent emails and audit entries that repeat another record are no longer kept (§13, §16). Who changed a dish, a price or a table is no longer recorded. Needs Product Owner approval with the merge |

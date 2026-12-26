@@ -22,7 +22,7 @@ Admin changes outlet details, logo and cover. Everyone else reads the name. The 
 ## Rules
 - The outlet comes from the address and is checked against the person's access on every request.
 - A model cannot be queried without a tenant.
-- Audit entries are only ever added.
+- Audit entries are only ever added, and MongoDB removes them after a year. Only changes that no other record shows are written (`AUDITED` in `audit.ts`).
 
 ## Screens
 `/settings`: details, logo, cover. Same page on a phone, in one column. Each has loading, empty, error and offline states. `docs/SCREEN_MAP.md` lists the designs used.

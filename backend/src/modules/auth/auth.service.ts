@@ -84,13 +84,6 @@ export const authService = {
       lastUsedAt: now(),
       expiresAt: refreshExpiry(),
     });
-    await audit(
-      null,
-      { organizationId: mine[0]!.organizationId, actor: { id: user._id, name: user.name } },
-      'auth.signed_in',
-      user._id,
-      { after: { device } },
-    );
     return { accessToken: await signAccessToken(String(user._id), String(_id)), refreshToken };
   },
 
@@ -144,7 +137,6 @@ export const authService = {
   async signOutEverywhere(user: UserContext): Promise<void> {
     await authSessions.revokeUser(user.actor.id);
     disconnectSockets({ userId: String(user.actor.id) });
-    await audit(null, { actor: user.actor }, 'auth.signed_out_everywhere', user.actor.id);
   },
 
   async me(user: UserContext): Promise<z.input<typeof api.me>> {

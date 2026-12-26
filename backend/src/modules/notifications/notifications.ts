@@ -11,6 +11,7 @@ export interface NotificationDoc {
   template: TemplateName;
   to: string;
   data: unknown;
+  /** 'sent' only in records of earlier versions. An email that was sent is removed. */
   status: 'pending' | 'sent' | 'failed' | 'blocked';
   attempts: number;
   nextAttemptAt: Date;
@@ -61,6 +62,7 @@ export async function notify<K extends TemplateName>(
   );
 }
 
+/** Invites that did not go out yet, or could not. No entry means that the invite was sent. */
 export const latestInvites = async (organizationId: Id): Promise<Map<string, NotificationDoc['status']>> => {
   const list = await Notification.find({ organizationId, template: 'staff-invite' })
     .sort({ createdAt: 1 })
@@ -109,12 +111,47 @@ export const failedEmails = {
   },
   /** An invite that was corrected or cancelled must not go to the old address any more. */
   dropInvites: (organizationId: Id, to: string, tx: Tx) =>
-    Notification.updateMany(
-      { organizationId, to, template: 'staff-invite', status: { $in: ['pending', 'failed'] } },
-      { status: 'blocked' },
-      { session: tx.session },
-    ).exec(),
+    Notification.deleteMany({ organizationId, to, template: 'staff-invite' }, { session: tx.session }).exec(),
 };
+
+/** An email that was sent has no more use here. An older invite to that person that failed is settled too. */
+async function removeSent(n: NotificationDoc): Promise<void> {
+  if (n.template === 'staff-invite')
+    await Notification.deleteMany({
+      organizationId: n.organizationId,
+      template: n.template,
+      to: n.to,
+      status: { $in: ['failed', 'blocked'] },
+      createdAt: { $lte: n.createdAt },
+    });
+  await Notification.deleteOne({ _id: n._id });
+}
+
+const KEEP_UNSENT_MS = 30 * 24 * 3_600_000;
+/**
+ * Emails that earlier versions kept after sending, and old ones that could not be sent. An invite that could
+ * not be sent stays, because the staff page has to say so until the person is invited again.
+ */
+export async function removeFinishedEmails(): Promise<number> {
+  let removed = 0;
+  for await (const n of Notification.find({ status: 'sent', template: 'staff-invite' })
+    .lean<NotificationDoc[]>()
+    .cursor()) {
+    await removeSent(n);
+    removed++;
+  }
+  const others = await Notification.deleteMany({
+    $or: [
+      { status: 'sent' },
+      {
+        status: { $in: ['failed', 'blocked'] },
+        template: { $ne: 'staff-invite' },
+        createdAt: { $lt: new Date(now().getTime() - KEEP_UNSENT_MS) },
+      },
+    ],
+  });
+  return removed + others.deletedCount;
+}
 
 export async function deliverDue(): Promise<number> {
   let done = 0;
@@ -130,7 +167,8 @@ export async function deliverDue(): Promise<number> {
     if (!n) return done;
     try {
       const status = await sendMail(n.to, renderTemplate(n.template, n.data as never));
-      await Notification.updateOne({ _id: n._id }, { status });
+      if (status === 'sent') await removeSent(n);
+      else await Notification.updateOne({ _id: n._id }, { status });
       done++;
     } catch (err) {
       const failed = now().getTime() - (n.retryFrom ?? n.createdAt).getTime() >= GIVE_UP_MS;
