@@ -24,6 +24,9 @@ export interface OutletDoc {
   phone: string;
   /** Google review link. Empty or missing hides the button on the public menu. */
   reviewUrl?: string;
+  /** Social pages. Missing means never saved, see `socialPages`. Empty hides the button. */
+  instagramUrl?: string;
+  facebookUrl?: string;
   /** Uploaded pictures, and links to pictures elsewhere. An upload is shown before a link. */
   branding: {
     logoUrl: string | null;
@@ -35,6 +38,18 @@ export interface OutletDoc {
   version?: number;
   tax: TaxDoc;
 }
+/** The pages an outlet starts with. What an admin saves in Settings always wins, also an empty field. */
+const FIRST_PAGES: Record<string, { instagramUrl: string; facebookUrl: string }> = {
+  'ahvanam-main': {
+    instagramUrl: 'https://www.instagram.com/ahvanamrestaurant',
+    facebookUrl: 'https://www.facebook.com/share/1EvCZP9RuK/',
+  },
+};
+export const socialPages = (o: Pick<OutletDoc, 'slug' | 'instagramUrl' | 'facebookUrl'>) => ({
+  instagramUrl: o.instagramUrl ?? FIRST_PAGES[o.slug]?.instagramUrl ?? '',
+  facebookUrl: o.facebookUrl ?? FIRST_PAGES[o.slug]?.facebookUrl ?? '',
+});
+
 const text = { type: String, default: '' };
 const schema = new Schema<OutletDoc>(
   {
@@ -46,6 +61,8 @@ const schema = new Schema<OutletDoc>(
     address: text,
     phone: text,
     reviewUrl: text,
+    instagramUrl: String,
+    facebookUrl: String,
     version: { type: Number, default: 0 },
     branding: {
       logoUrl: { type: String, default: null },

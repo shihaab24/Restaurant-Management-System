@@ -13,7 +13,6 @@ import {
   Fire,
   Fish,
   ForkKnife,
-  GoogleLogo,
   IceCream,
   MagnifyingGlass,
   MapPin,
@@ -52,6 +51,7 @@ import { isEvening, setLook, useLook } from '../../lib/look';
 import { Diet, Empty, Failed } from '../../ui/kit';
 import { ChefArt, Garnish } from './ChefArt';
 import { Curtain } from './Curtain';
+import { Social } from './Social';
 import {
   arrange,
   searchDishes,
@@ -354,7 +354,7 @@ function Menu({ data, w, lang }: { data: PublicMenu | undefined; w: MenuWords; l
           </>
         )}
         {data && data.items.length > 0 && !finding && <p className="hint">{w.note}</p>}
-        {data?.outlet.reviewUrl && !finding && <Review url={data.outlet.reviewUrl} label={w.review} />}
+        {data && !finding && <Social outlet={data.outlet} w={w} />}
       </main>
       {data && count > 0 && (place || finding) && (
         <button type="button" className="fab" aria-haspopup="dialog" onClick={() => setSheet('jump')}>
@@ -688,12 +688,6 @@ function ThemeButton({ w }: { w: MenuWords }) {
     </button>
   );
 }
-const Review = ({ url, label }: { url: string; label: string }) => (
-  <a className="review" href={url} target="_blank" rel="noopener noreferrer">
-    <GoogleLogo size={20} weight="bold" aria-hidden />
-    {label}
-  </a>
-);
 const About = ({ outlet, w }: { outlet: PublicMenu['outlet']; w: MenuWords }) => (
   <div className="about">
     {outlet.address && (
@@ -708,7 +702,7 @@ const About = ({ outlet, w }: { outlet: PublicMenu['outlet']; w: MenuWords }) =>
         {w.call} {outlet.phone}
       </a>
     )}
-    {outlet.reviewUrl && <Review url={outlet.reviewUrl} label={w.review} />}
+    <Social outlet={outlet} w={w} />
   </div>
 );
 const Nothing = ({

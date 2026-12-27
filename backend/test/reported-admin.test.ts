@@ -260,6 +260,46 @@ describe('settings', () => {
     const menu = (await http.get(`/api/v1/public/outlets/${r.outlet.slug}/menu`)).body as PublicMenu;
     expect(menu.outlet).toMatchObject({ phone: '+91 98480 12345', reviewUrl });
   });
+  it('keeps the Instagram and Facebook pages, and starts Ahvanam with its own', async () => {
+    const instagramUrl = 'https://www.instagram.com/ahvanamrestaurant';
+    const facebookUrl = 'https://www.facebook.com/share/1EvCZP9RuK/';
+    const save = (change: object) => r.admin.patch('/', { name: 'Outlet A', address, ...change });
+    const shown = async (slug = r.outlet.slug) => {
+      const { outlet } = (await http.get(`/api/v1/public/outlets/${slug}/menu`).expect(200))
+        .body as PublicMenu;
+      return [outlet.instagramUrl, outlet.facebookUrl];
+    };
+    expect(await shown()).toEqual(['', '']);
+    for (const change of [
+      { instagramUrl: 'https://instagram.com.evil.example/x' },
+      { instagramUrl: 'http://www.instagram.com/ahvanamrestaurant' },
+      { instagramUrl: 'https://www.instagram.com/' },
+      { instagramUrl: facebookUrl },
+      { facebookUrl: 'javascript:alert(1)' },
+      { facebookUrl: 'https://evilfacebook.com/x' },
+    ])
+      expect([change, (await save(change)).status]).toEqual([change, 400]);
+    await save({ instagramUrl, facebookUrl }).expect(200);
+    expect(await shown()).toEqual([instagramUrl, facebookUrl]);
+    // A page that was open since before the update does not know these fields, and must not clear them.
+    await save({}).expect(200);
+    expect(await shown()).toEqual([instagramUrl, facebookUrl]);
+    expect((await save({ instagramUrl: '', facebookUrl: '' }).expect(200)).body).toMatchObject({
+      instagramUrl: '',
+      facebookUrl: '',
+    });
+    expect(await shown()).toEqual(['', '']);
+
+    // The real outlet, saved before these fields existed.
+    const setSlug = (to: string, change: object) =>
+      Outlet.collection.updateOne({ _id: r.outlet.outletId }, { $set: { slug: to }, ...change });
+    const old = r.outlet.slug;
+    await setSlug('ahvanam-main', { $unset: { instagramUrl: '', facebookUrl: '' } });
+    expect(await shown('ahvanam-main')).toEqual([instagramUrl, facebookUrl]);
+    await save({ instagramUrl: '', facebookUrl }).expect(200);
+    expect(await shown('ahvanam-main')).toEqual(['', facebookUrl]);
+    await setSlug(old, {});
+  });
   it('18: refuses a save from a page that is out of date', async () => {
     const { version } = (await r.admin.get('/')).body;
     const save = (name: string) => r.admin.patch('/', { name, address, expectedVersion: version });

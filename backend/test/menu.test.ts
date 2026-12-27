@@ -87,6 +87,8 @@ describe('dishes', () => {
     expect(Object.keys(res.body.outlet).sort()).toEqual([
       'address',
       'coverUrl',
+      'facebookUrl',
+      'instagramUrl',
       'logoUrl',
       'name',
       'phone',

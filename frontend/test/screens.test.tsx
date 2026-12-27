@@ -107,7 +107,16 @@ describe('the public menu', () => {
     addOns: [],
   };
   const menu: PublicMenu = {
-    outlet: { name: 'Outlet', address: '', phone: '', reviewUrl: '', logoUrl: null, coverUrl: null },
+    outlet: {
+      name: 'Outlet',
+      address: '',
+      phone: '',
+      reviewUrl: '',
+      instagramUrl: '',
+      facebookUrl: '',
+      logoUrl: null,
+      coverUrl: null,
+    },
     categories: [{ id: id(1), name: words('Curries', 'కూరలు') }],
     items: [
       { ...item, id: id(2), name: words('Dal', 'పప్పు') },

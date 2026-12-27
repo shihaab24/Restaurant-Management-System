@@ -107,7 +107,14 @@ function useSave<A>(run: (path: string, a: A) => Promise<unknown>, text: string,
 
 function Details({ o }: { o: Outlet }) {
   const resolver = useMemo(() => zodResolver(api.outletDetails), []);
-  const values = { name: o.name, address: o.address, phone: o.phone, reviewUrl: o.reviewUrl };
+  const values = {
+    name: o.name,
+    address: o.address,
+    phone: o.phone,
+    reviewUrl: o.reviewUrl,
+    instagramUrl: o.instagramUrl,
+    facebookUrl: o.facebookUrl,
+  };
   const f = useForm<z.input<typeof api.outletDetails>, unknown, z.output<typeof api.outletDetails>>({
     resolver,
     defaultValues: values,
@@ -150,6 +157,26 @@ function Details({ o }: { o: Outlet }) {
         error={e.reviewUrl?.message}
         {...f.register('reviewUrl')}
       />
+      <div className="two">
+        <Input
+          label="Instagram page (optional)"
+          type="url"
+          inputMode="url"
+          placeholder="https://www.instagram.com/…"
+          hint="Shown on the menu beside the Google review button. Leave empty to hide it."
+          error={e.instagramUrl?.message}
+          {...f.register('instagramUrl')}
+        />
+        <Input
+          label="Facebook page (optional)"
+          type="url"
+          inputMode="url"
+          placeholder="https://www.facebook.com/…"
+          hint="Shown on the menu beside the Google review button. Leave empty to hide it."
+          error={e.facebookUrl?.message}
+          {...f.register('facebookUrl')}
+        />
+      </div>
       <dl className="kv">
         <div>
           <dt>Outlet code</dt>

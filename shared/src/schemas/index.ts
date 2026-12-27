@@ -76,6 +76,13 @@ const googleLink = z.union([
   z.literal(''),
   httpsUrl.refine((v) => GOOGLE_LINK.test(v), 'Use the review link that Google gives you'),
 ]);
+const pageOn = (site: RegExp, name: string) =>
+  z.union([
+    z.literal(''),
+    httpsUrl.refine((v) => site.test(v), `Use the link of your ${name} page, starting with https://`),
+  ]);
+const instagramLink = pageOn(/^https:\/\/(www\.)?instagram\.com\/[\w.]/i, 'Instagram');
+const facebookLink = pageOn(/^https:\/\/(((www|m|web)\.)?facebook\.com|fb\.com|fb\.me)\/[\w.]/i, 'Facebook');
 /** A picture kept by this system, as the upload answered it. */
 const storedPhoto = z.string().max(MAX_LINK).nullable();
 /** A picture on another website, shown straight from there. */
@@ -86,6 +93,9 @@ export const outletDetails = z.strictObject({
   phone: optionalPhone,
   /** Where guests can leave a Google review (§9). Empty hides the button. */
   reviewUrl: googleLink.default(''),
+  /** The restaurant's own pages. Empty hides the button, and a save without them leaves them as they are. */
+  instagramUrl: instagramLink.optional(),
+  facebookUrl: facebookLink.optional(),
   expectedVersion: seenVersion,
 });
 export const taxSettings = z.strictObject({
@@ -130,6 +140,8 @@ export const outlet = z.object({
   address: z.string(),
   phone: z.string(),
   reviewUrl: z.string(),
+  instagramUrl: z.string(),
+  facebookUrl: z.string(),
   version: z.number(),
   branding: z.object({
     logoUrl: z.string().nullable(),
@@ -320,6 +332,8 @@ export const joinResult = z.object({ dishes: z.number(), archived: z.number() })
 export const publicMenu = z.object({
   outlet: z.object({
     reviewUrl: z.string(),
+    instagramUrl: z.string(),
+    facebookUrl: z.string(),
     name: z.string(),
     address: z.string(),
     phone: z.string(),

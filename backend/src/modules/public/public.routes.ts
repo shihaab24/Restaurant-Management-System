@@ -7,6 +7,7 @@ import { onLive } from '../../realtime/bus.js';
 import { categories, items } from '../menu/menu.models.js';
 import { itemDto } from '../menu/menu.service.js';
 import { onOutletChange } from '../outlets/outlet.service.js';
+import { socialPages } from '../outlets/outlet.model.js';
 import { outlets } from '../outlets/outlet.repository.js';
 
 const r = createRoutes('/api/v1/public/outlets');
@@ -68,6 +69,7 @@ export async function readMenu(slug: string): Promise<PublicMenu> {
       address: o.address,
       phone: o.phone,
       reviewUrl: o.reviewUrl ?? '',
+      ...socialPages(o),
       logoUrl: logoUrl ?? logoLink ?? null,
       coverUrl: coverUrl ?? coverLink ?? null,
     },
