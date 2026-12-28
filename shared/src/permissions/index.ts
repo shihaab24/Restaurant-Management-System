@@ -6,6 +6,7 @@ export const PERMISSIONS = [
   'menu.manage',
   'floor.view',
   'order.submit',
+  'takeaway.create',
   'table.merge',
   'ticket.print',
   'order.cancel',
@@ -27,6 +28,7 @@ const WAITER: Permission[] = ['floor.view', 'order.submit', 'table.merge', 'tick
 const CASHIER: Permission[] = [
   'floor.view',
   'order.submit',
+  'takeaway.create',
   'table.merge',
   'ticket.print',
   'order.cancel',

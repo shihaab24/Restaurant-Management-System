@@ -97,4 +97,35 @@ describe('the cart', () => {
     expect(ravi.result.current.by).toEqual(asha);
     act(() => ravi.result.current.clear());
   });
+  it('keeps the price a takeaway dish had when it was chosen, until the cashier accepts another', () => {
+    const { result } = start();
+    act(() => result.current.add(line, 5000));
+    act(() => result.current.add(line, 6000));
+    const [seen] = Object.entries(result.current.seen!);
+    expect(seen![1]).toBe(5000);
+    act(() => result.current.accept({ [seen![0]]: 6000 }));
+    expect(result.current.seen![seen![0]]).toBe(6000);
+    act(() => result.current.clear());
+    expect(result.current.seen).toBeUndefined();
+  });
+  it('sends exactly the same takeaway again, also after a reload', () => {
+    const first = start();
+    act(() => first.result.current.add(line));
+    act(() => void first.result.current.begin(null, { total: 1 }));
+    first.unmount();
+    const second = start();
+    let again!: { body?: unknown };
+    act(() => void (again = second.result.current.begin(null, { total: 2 })));
+    expect(again.body).toEqual({ total: 1 });
+  });
+  it('starts a voided takeaway again and remembers which bill it replaces', () => {
+    const { result } = start();
+    act(() => result.current.fill([line], { id: 'b1', number: 'AH1' }));
+    act(() => result.current.add(line));
+    expect(result.current.replaces).toEqual({ id: 'b1', number: 'AH1' });
+    expect(result.current.old).toBe(false);
+    act(() => result.current.unlink());
+    expect(result.current.replaces).toBeUndefined();
+    expect(result.current.lines).toHaveLength(1);
+  });
 });

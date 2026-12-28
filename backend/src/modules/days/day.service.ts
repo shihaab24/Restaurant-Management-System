@@ -11,7 +11,7 @@ import { memberships, users } from '../auth/auth.repository.js';
 import { notify } from '../notifications/notifications.js';
 import { outlets } from '../outlets/outlet.repository.js';
 import { outletService } from '../outlets/outlet.service.js';
-import { reportFigures } from '../reports/report.repository.js';
+import { reportFigures, takeawayFigures } from '../reports/report.repository.js';
 import { sessions } from '../sessions/session.models.js';
 import { days, type DayDoc } from './day.model.js';
 
@@ -33,17 +33,25 @@ const dto = (d: DayDoc, timezone: string): Day => ({
 });
 
 /**
- * Takes the next party number of the open day. This locks the day for the rest of the transaction, so nobody
- * can close it underneath. Every new party needs this one record, so call it as late as possible.
+ * Takes the next party or takeaway number of the open day. This locks the day for the rest of the transaction,
+ * so nobody can close it underneath. Every new order needs this one record, so call it as late as possible.
  */
-export async function startOnOpenDay(tx: Tx, t: Tenant): Promise<DayDoc> {
+export async function startOnOpenDay(
+  tx: Tx,
+  t: Tenant,
+  counter: 'sessionCount' | 'takeawayCount' = 'sessionCount',
+): Promise<DayDoc> {
   const { timezone } = await outletService.load(t, tx);
-  const d = await days.update(t, { status: 'open' }, { $inc: { version: 1, sessionCount: 1 } }, tx);
+  const d = await days.update(t, { status: 'open' }, { $inc: { version: 1, [counter]: 1 } }, tx);
   if (!d) throw rule('DAY_NOT_OPEN', 'Open the day first');
   if (isLate(d.date, timezone))
-    throw rule('PREVIOUS_DAY_OPEN', `${d.date} was never closed. Close it before a new party starts.`, {
-      date: d.date,
-    });
+    throw rule(
+      'PREVIOUS_DAY_OPEN',
+      `${d.date} was never closed. Close it before a new ${counter === 'sessionCount' ? 'party' : 'takeaway'} starts.`,
+      {
+        date: d.date,
+      },
+    );
   return d;
 }
 
@@ -163,7 +171,8 @@ export const dayService = {
         },
         tx,
       ))!;
-      const { metrics, topItems } = await reportFigures(s, d.date, d.date, tx.session);
+      const { metrics, byType, topItems } = await reportFigures(s, d.date, d.date, tx.session);
+      const takeaway = await takeawayFigures(s, d.date, d.date, o.timezone, tx.session);
       const admins = (await memberships.inOrganization(s.organizationId, tx.session)).filter(
         (m) => m.role === 'admin' && m.status === 'active',
       );
@@ -179,6 +188,8 @@ export const dayService = {
           closedBy: s.actor.name,
           closedLate: closed.closedLate,
           topItems,
+          byType,
+          takeaway: { topItems: takeaway.topItems, hours: takeaway.hours },
         });
       tx.emit('day.outlet.closed', s.outletId, d._id, closed.version);
       return { day: dto(closed, o.timezone), alreadyDone: false };

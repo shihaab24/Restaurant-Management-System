@@ -22,6 +22,10 @@ Logged during the autonomous build of specs 001 to 013 (§22.1). Each one was se
 | 16 | 012 | A bill made after midnight on 31 March gets a number of the new year, but counts in the old year's report (row 76). Which date decides? | Not changed. Close the day before midnight on 31 March. **Please ask the accountant.** |
 | 17 | 006 | Which GST rates may an outlet choose? | 0, 5, 12, 18, 28 and 40%. **Please ask the accountant.** |
 | 18 | 005 | On the live menu some soups have "(1/2)" next to the full dish, and it costs **more**. Is that half a portion, or "one by two"? | Guests see it as a portion named `1/2`, with the price that was typed. Nothing is renamed. |
+| 19 | 016 | Is a takeaway parcel taxed like dine-in? | Yes: the same GST rate and SAC code. **Please ask the accountant.** |
+| 20 | 016 | Do takeaways have their own daily number? | **Approved on 28 December 2026.** 1, 2, 3 each business day, apart from the parties at tables. Invoice numbers stay one series for both. |
+| 21 | 016 | What is "share of sales"? | **Approved.** The share of billed sales including GST. |
+| 22 | 016 | Does a takeaway that was started again name the void bill? | **Approved.** It prints "Replaces bill", like a corrected bill. |
 
 ## Decisions made while building
 
@@ -33,3 +37,6 @@ Logged during the autonomous build of specs 001 to 013 (§22.1). Each one was se
 - **Portions on the public menu.** Dishes whose names differ only by a portion, such as `(1/2)` or `HALF`, are shown to guests as one dish. The stored dishes stay separate until an admin uses "Join portions".
 - **A smaller database.** The free MongoDB plan has 512 MB. Table sessions could not be dropped: an open one is what makes a table occupied, and a bill is made from it. Notifications could not be dropped either: an email waits there until it is sent. So both are removed when they are finished. The audit log keeps only what no other record shows.
 - **Photo links.** A pasted address is shown straight from its website (constitution 1.6). The server no longer downloads it. A link copied from a Google or Bing results page is replaced by the picture address inside it. A menu file can bring the links of all dishes at once.
+- **A takeaway has no table session.** It is ordered and billed in one step, so nothing becomes occupied and nothing has to be closed before the day is. Its ticket and bill are the same records as dine-in, with an order type.
+- **Old records without an order type are dine-in.** The app reads them that way, so it works before and after the migration in `backend/scripts/migrate-order-type.ts`.
+- **One unbilled takeaway cart on each device.** The cashier is warned before leaving it, and it is still there afterwards.

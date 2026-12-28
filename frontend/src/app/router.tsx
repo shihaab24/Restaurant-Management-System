@@ -80,6 +80,13 @@ export const router = createBrowserRouter([
             path: '/order/:tableId',
             lazy: staff('Order'),
           },
+          {
+            path: '/takeaway',
+            lazy: guarded(
+              'takeaway.create',
+              async () => (await import('../features/takeaway/TakeawayPage')).TakeawayPage,
+            ),
+          },
           { path: '/account', lazy: staff('AccountPage') },
           {
             path: '/day',

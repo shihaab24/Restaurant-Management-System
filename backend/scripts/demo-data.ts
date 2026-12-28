@@ -15,6 +15,7 @@ import { Organization } from '../src/modules/organizations/organization.model.js
 import { provision } from '../src/modules/organizations/provision.service.js';
 import { outletService } from '../src/modules/outlets/outlet.service.js';
 import { sessionService } from '../src/modules/sessions/session.service.js';
+import { takeawayService } from '../src/modules/takeaway/takeaway.service.js';
 import { tableService } from '../src/modules/tables/table.service.js';
 import { inTransaction } from '../src/common/db.js';
 
@@ -319,6 +320,25 @@ async function seedHistory(
           (i) => ({ ...menu[i]!, quantity: 1 + next(2) }),
         );
         const key = { key: `demo-${date}-${p}`, hash: 'demo' };
+        // Every third order is a takeaway, so both kinds have something to show.
+        if (p % 3 === 2) {
+          const quote = await takeawayService.quote(as('cashier'), { lines: picked });
+          const sold = await takeawayService.create(
+            as('cashier'),
+            {
+              lines: picked.map((l, i) => ({ ...l, expectedAmountPaise: quote.lines[i]!.amountPaise })),
+              expectedTotalPaise: quote.bill!.totalPaise,
+              replacesBillId: null,
+            },
+            key,
+          );
+          if (next(12) === 0)
+            await billService.void(as('cashier'), sold.id, {
+              action: 'void_only',
+              reason: 'DEMO: the customer left before paying',
+            });
+          continue;
+        }
         const { sessionId, ticket } = await orderService.submit(
           as('waiter'),
           tables[next(tables.length)]!,

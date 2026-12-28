@@ -23,6 +23,16 @@ describe('Order History filters in the address', () => {
   });
 });
 
+describe('Order History by order type', () => {
+  const back = (q: string) => writeFilters(readFilters(new URLSearchParams(q))).toString();
+  it('stays in the address, and ignores a type that does not exist', () => {
+    expect(readFilters(new URLSearchParams('type=takeaway')).type).toBe('TAKEAWAY');
+    expect(back('type=takeaway')).toBe('type=takeaway');
+    expect(back('type=dine-in')).toBe('type=dine-in');
+    expect(back('type=delivery')).toBe('');
+  });
+});
+
 describe('menu', () => {
   it('61: knows food types from categories', () => {
     expect(['Veg', 'NON-VEG', 'non veg', 'Egg', 'Pure Veg'].every(isFoodType)).toBe(true);

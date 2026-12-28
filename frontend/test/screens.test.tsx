@@ -84,6 +84,16 @@ describe('the printed bill', () => {
     expect(container).toHaveTextContent('T05+T06');
     expect(container).not.toHaveTextContent(/DUPLICATE|VOID/);
   });
+  it('says TAKEAWAY with its number, and nothing about a table', () => {
+    const { container } = render(
+      <Receipt
+        b={{ ...bill, orderType: 'TAKEAWAY', takeawayNumber: 7, tables: [] }}
+        timezone="Asia/Kolkata"
+      />,
+    );
+    expect(container).toHaveTextContent('TAKEAWAY 7');
+    expect(container).not.toHaveTextContent('Table');
+  });
   it('is marked when it is a reprint or void', () => {
     const { container } = render(
       <Receipt b={{ ...bill, status: 'void' }} duplicate timezone="Asia/Kolkata" />,

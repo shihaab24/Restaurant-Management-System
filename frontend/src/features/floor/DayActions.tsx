@@ -32,7 +32,7 @@ export function DayButton({ what: asked, day }: { what: 'open' | 'close' | 'reop
       return next ? post(api.dayAction, `${path}/days/open`) : r;
     },
     {
-      refresh: ['floor', 'days', 'report'],
+      refresh: ['floor', 'days', 'report', 'takeaway'],
       done: ({ day: d, alreadyDone }) => {
         setAsking(false);
         toast(describe(d, alreadyDone, timezone));

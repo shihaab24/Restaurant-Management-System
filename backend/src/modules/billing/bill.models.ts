@@ -1,5 +1,5 @@
 import { Schema, model, type PipelineStage } from 'mongoose';
-import type { PriceMode } from '@ahvanam/shared';
+import { ORDER_TYPES, type OrderType, type PriceMode } from '@ahvanam/shared';
 import {
   actorSchema,
   tenantFields,
@@ -14,6 +14,7 @@ export interface BillLineDoc {
   _id: Id;
   itemId: Id;
   token: string;
+  /** Empty on a takeaway. */
   servingTable: string;
   name: string;
   category: string;
@@ -31,6 +32,9 @@ export interface BillDoc extends Tenant {
   financialYear: string;
   sequence: number;
   invoiceNumber: string;
+  /** Missing on records from before takeaway. Read it through orderTypeOf(). */
+  orderType?: OrderType;
+  takeawayNumber?: number | null;
   status: 'issued' | 'void';
   issuedAt: Date;
   issuedBy: Actor;
@@ -55,7 +59,12 @@ export interface BillDoc extends Tenant {
   roundOffPaise: number;
   totalPaise: number;
   printCount: number;
-  void: { reason: string; by: Actor; at: Date; action: 'reopen' | 'correct' | 'void_only' } | null;
+  void: {
+    reason: string;
+    by: Actor;
+    at: Date;
+    action: 'reopen' | 'restart' | 'correct' | 'void_only';
+  } | null;
   replacesId: Id | null;
   replacedById: Id | null;
   idempotencyKey: string;
@@ -72,6 +81,8 @@ const schema = new Schema<BillDoc>(
     financialYear: { type: String, required: true },
     sequence: { type: Number, required: true },
     invoiceNumber: { type: String, required: true, maxlength: 16 },
+    orderType: { type: String, enum: ORDER_TYPES, default: 'DINE_IN' },
+    takeawayNumber: { type: Number, default: null },
     status: { type: String, enum: ['issued', 'void'], required: true },
     issuedAt: { type: Date, required: true },
     issuedBy: actorSchema,

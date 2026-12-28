@@ -736,6 +736,89 @@ fieldset.plain > legend {
   }
 }
 
+/* the list of bills on a phone */
+.void-narrow {
+  display: none;
+}
+@container (max-width: 420px) {
+  .ledger .c-state {
+    display: none;
+  }
+  .ledger tr > :nth-last-child(3) {
+    padding-right: 20px;
+  }
+  .void-narrow {
+    display: block;
+    margin-top: 4px;
+  }
+}
+
+/* takeaway */
+.counter-bar {
+  display: none;
+}
+@media (max-width: 720px) {
+  .counter-top {
+    display: none;
+  }
+  .counter-bar {
+    display: block;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+    box-shadow: var(--sh-3);
+  }
+  .counter-bar .btn {
+    width: 100%;
+    min-height: 48px;
+  }
+  #view:has(> .counter-bar) {
+    padding-bottom: 104px;
+  }
+}
+.takeaway-done {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  padding: 32px 20px;
+  text-align: center;
+}
+.takeaway-number {
+  display: block;
+  margin: 4px 0 8px;
+  font-size: clamp(88px, 24vw, 144px);
+  line-height: 1;
+  color: var(--title);
+}
+.takeaway-acts {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 360px);
+}
+.takeaway-acts .btn {
+  min-height: 48px;
+}
+.by-type td:not(:first-child),
+.by-type th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.chart.whole {
+  grid-column: 1 / -1;
+}
+.whole .t-wrap {
+  align-self: stretch;
+  max-height: none;
+}
+@media (min-width: 1241px) {
+  .chart.half {
+    grid-column: span 6;
+  }
+}
+
 /* suggestions under a search box */
 .suggest {
   position: relative;

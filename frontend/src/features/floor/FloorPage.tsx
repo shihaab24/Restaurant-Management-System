@@ -5,12 +5,13 @@ import {
   GitMerge,
   Plus,
   ProhibitInset,
+  ShoppingBag,
   SquaresFour,
   Users,
   Wrench,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api, formatBusinessDate, formatElapsed, formatPaise, type FloorTable } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { call, post } from '../../lib/api';
@@ -19,6 +20,7 @@ import { plural, useAction, useFloor, useNow } from '../../lib/hooks';
 import { Badge, Btn, Dialog, Empty, Failed, I, Input, Loading, Skeleton, Stat } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { hasCart } from './cart';
+import { TAKEAWAY_CART } from '../takeaway/name';
 import { DayButton } from './DayActions';
 import { TablePanel } from './TablePanel';
 
@@ -32,7 +34,7 @@ type State = keyof typeof STATE;
 
 export function FloorPage() {
   const q = useFloor();
-  const { can } = useOutlet();
+  const { can, id: outletId } = useOutlet();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<'all' | State>('all');
   const [open, setOpen] = useState<'add' | 'merge' | null>(null);
@@ -46,8 +48,19 @@ export function FloorPage() {
   const day = q.data?.day;
   const toggle = (s: State) => setFilter(filter === s ? 'all' : s);
 
+  const takeaway = can('takeaway.create') && (
+    <Link className="btn primary" to="/takeaway">
+      <I of={ShoppingBag} />
+      {hasCart(outletId, TAKEAWAY_CART) ? 'Finish takeaway' : 'New takeaway'}
+    </Link>
+  );
   return (
-    <Page title="Table Management" sub="See every table, take orders, merge parties and issue bills.">
+    <Page
+      title="Table Management"
+      sub="See every table, take orders, merge parties and issue bills."
+      actions={takeaway && <span className="counter-top">{takeaway}</span>}
+    >
+      {takeaway && <div className="counter-bar">{takeaway}</div>}
       {q.isPending ? (
         <>
           <Loading label="Loading tables" />

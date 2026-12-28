@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ROLES,
   ROLE_PERMISSIONS,
   addDays,
+  api,
   can,
   computeBill,
   divideRounded,
@@ -9,6 +11,10 @@ import {
   formatPaise,
   isGstin,
   localDate,
+  orderLabel,
+  orderTypeOf,
+  tableLabel,
+  TAKEAWAY_MARK,
   gstStateMismatch,
   parseRupees,
   periodRange,
@@ -111,6 +117,33 @@ describe('permissions (§4)', () => {
     expect(can('cashier', 'menu.manage')).toBe(false);
     expect(can('cashier', 'staff.manage')).toBe(false);
     expect(ROLE_PERMISSIONS.waiter).toEqual(['floor.view', 'order.submit', 'table.merge', 'ticket.print']);
+  });
+});
+
+describe('takeaway (§8)', () => {
+  it('is for admins and cashiers only, and changes nothing else', () => {
+    expect(ROLES.map((r) => can(r, 'takeaway.create'))).toEqual([true, true, false]);
+    expect(can('waiter', 'order.submit')).toBe(true);
+  });
+  it('is named by its number, and older records are dine-in', () => {
+    expect(orderLabel({ orderType: 'TAKEAWAY', takeawayNumber: 7, tables: [] })).toBe('Takeaway 7');
+    expect(orderLabel({ orderType: 'DINE_IN', takeawayNumber: null, tables: ['T03', 'T04'] })).toBe(
+      'T03+T04',
+    );
+    expect(orderLabel({ tables: ['T03'] })).toBe('T03');
+    expect(orderTypeOf({})).toBe('DINE_IN');
+  });
+  it('has a mark that no table can be called', () => {
+    expect(tableLabel.safeParse(TAKEAWAY_MARK).success).toBe(false);
+  });
+  it('refuses an empty cart and quantities that are not 1 to 99', () => {
+    const line = (quantity: number) => ({ itemId: 'a'.repeat(24), optionId: null, addOnIds: [], quantity });
+    const ok = (lines: object[]) => api.takeawayQuoteRequest.safeParse({ lines }).success;
+    expect(ok([line(1)])).toBe(true);
+    expect(ok([line(99)])).toBe(true);
+    expect(ok([])).toBe(false);
+    for (const q of [0, -1, 1.5, 100, NaN]) expect(ok([line(q)])).toBe(false);
+    expect(ok(Array.from({ length: 61 }, () => line(1)))).toBe(false);
   });
 });
 

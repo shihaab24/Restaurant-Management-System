@@ -18,7 +18,10 @@ import {
   formatDateTime,
   formatPaise,
   localDate,
+  orderLabel,
+  orderTypeOf,
   parseRupees,
+  type OrderType,
 } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { useOutlet } from '../../lib/auth';
@@ -26,11 +29,12 @@ import { useDebounced, useFloor, useOutletQuery } from '../../lib/hooks';
 import { SuggestBox } from '../../ui/suggest';
 import { Badge, Btn, Empty, Failed, I, Input, Loading, Skeleton, Stat } from '../../ui/kit';
 import { Totals } from '../floor/BillReview';
-import { BillDialog, useBill, usePrintBill } from './BillDialog';
+import { BillDialog, StartAgain, useBill, usePrintBill } from './BillDialog';
 import { VoidDialog } from './VoidDialog';
 
 const ACTIONS = {
   reopen: 'the table was reopened',
+  restart: 'the order was started again',
   correct: 'a corrected bill was issued',
   void_only: 'no sale',
 };
@@ -42,6 +46,7 @@ interface Filters {
   from: string;
   to: string;
   status: 'all' | 'issued' | 'void';
+  type: 'all' | OrderType;
   min: string;
   max: string;
 }
@@ -52,6 +57,7 @@ const NO_FILTERS: Filters = {
   from: '',
   to: '',
   status: 'all',
+  type: 'all',
   min: '',
   max: '',
 };
@@ -60,6 +66,7 @@ export function readFilters(p: URLSearchParams): Filters {
   const day = (k: string) => (businessDate.safeParse(p.get(k)).success ? p.get(k)! : '');
   const [from, to] = [day('from'), day('to')];
   const status = p.get('status');
+  const type = p.get('type');
   const dates = p.get('dates') ?? '';
   return {
     q: p.get('q')?.slice(0, 60) ?? '',
@@ -68,6 +75,7 @@ export function readFilters(p: URLSearchParams): Filters {
     from,
     to,
     status: status === 'issued' || status === 'void' ? status : 'all',
+    type: type === 'takeaway' ? 'TAKEAWAY' : type === 'dine-in' ? 'DINE_IN' : 'all',
     min: p.get('min') ?? '',
     max: p.get('max') ?? '',
   };
@@ -82,6 +90,7 @@ export function writeFilters(f: Filters): URLSearchParams {
     put('to', f.to);
   } else if (f.dates !== 'all') p.set('dates', f.dates);
   if (f.status !== 'all') p.set('status', f.status);
+  if (f.type !== 'all') p.set('type', f.type === 'TAKEAWAY' ? 'takeaway' : 'dine-in');
   put('min', f.min.trim());
   put('max', f.max.trim());
   return p;
@@ -145,6 +154,7 @@ export function HistoryPage() {
   put('from', range[0]);
   put('to', range[1]);
   put('status', f.status === 'all' ? null : f.status);
+  put('orderType', f.type === 'all' ? null : f.type);
   put('minPaise', parseRupees(f.min));
   put('maxPaise', parseRupees(f.max));
   const base = useDebounced(filter.toString());
@@ -194,7 +204,7 @@ export function HistoryPage() {
       .map((b) => ({
         id: b.id,
         label: b.invoiceNumber,
-        note: `${b.tables.join('+')} · ${formatPaise(b.totalPaise)}`,
+        note: `${orderLabel(b)} · ${formatPaise(b.totalPaise)}`,
         pick: () => pick(b.id),
       })),
   ];
@@ -230,7 +240,7 @@ export function HistoryPage() {
       <section className="card filters">
         <SuggestBox
           label="Search bills"
-          placeholder="Bill number, order token, table or staff name"
+          placeholder="Bill number, order token, table, takeaway or staff name"
           value={f.q}
           onChange={(q) => change({ q })}
           suggestions={suggestions}
@@ -251,6 +261,15 @@ export function HistoryPage() {
           <option value="7d">Last 7 days</option>
           <option value="30d">Last 30 days</option>
           <option value="custom">Choose dates</option>
+        </select>
+        <select
+          aria-label="Order type"
+          value={f.type}
+          onChange={(e) => change({ type: e.target.value as Filters['type'] })}
+        >
+          <option value="all">All orders</option>
+          <option value="DINE_IN">Dine-in</option>
+          <option value="TAKEAWAY">Takeaway</option>
         </select>
         <select
           aria-label="Status"
@@ -341,7 +360,7 @@ export function HistoryPage() {
                     <th>Table</th>
                     <th className="c-items">Items</th>
                     <th className="r">Total</th>
-                    <th>Status</th>
+                    <th className="c-state">Status</th>
                     <th className="r c-act">
                       <span className="sr">Open</span>
                     </th>
@@ -362,12 +381,26 @@ export function HistoryPage() {
                         <small className="alt">{formatDateTime(b.issuedAt, timezone)}</small>
                       </td>
                       <td className="c-date soft">{formatDateTime(b.issuedAt, timezone)}</td>
-                      <td>{b.tables.join('+')}</td>
+                      <td>
+                        {orderTypeOf(b) === 'TAKEAWAY' ? (
+                          <Badge tone="oat">{orderLabel(b)}</Badge>
+                        ) : (
+                          b.tables.join('+')
+                        )}
+                      </td>
                       <td className="c-items soft">
                         <span title={b.itemsText}>{b.itemsText}</span>
                       </td>
-                      <td className="r mono">{formatPaise(b.totalPaise)}</td>
-                      <td>
+                      <td className="r mono">
+                        {formatPaise(b.totalPaise)}
+                        {/* A phone has no room for the Status column, but a void bill must stand out. */}
+                        {b.status === 'void' && (
+                          <span className="void-narrow">
+                            <Badge tone="occupied">Void</Badge>
+                          </span>
+                        )}
+                      </td>
+                      <td className="c-state">
                         <Badge tone={b.status === 'void' ? 'occupied' : 'available'}>
                           {b.status === 'void' ? 'Void' : 'Issued'}
                         </Badge>
@@ -472,7 +505,7 @@ function Detail({
             {b.invoiceNumber}
           </h2>
           <p>
-            {b.tables.join('+')} · {formatDateTime(b.issuedAt, timezone)}
+            {orderLabel(b)} · {formatDateTime(b.issuedAt, timezone)}
           </p>
         </div>
         <Badge tone={b.status === 'void' ? 'occupied' : 'available'}>
@@ -538,7 +571,7 @@ function Detail({
           <dd>{formatBusinessDate(b.businessDate)}</dd>
         </div>
         <div>
-          <dt>Waiter</dt>
+          <dt>{orderTypeOf(b) === 'TAKEAWAY' ? 'Taken by' : 'Waiter'}</dt>
           <dd>{b.waiters.join(', ')}</dd>
         </div>
         <div>
@@ -558,6 +591,7 @@ function Detail({
           View bill
         </Btn>
       </div>
+      <StartAgain b={b} />
       {mayVoid && (
         <Btn look="soft-danger" icon={ProhibitInset} onClick={() => setVoiding(true)}>
           Void bill

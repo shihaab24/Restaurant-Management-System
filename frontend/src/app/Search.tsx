@@ -22,6 +22,7 @@ export function Search({ onClose }: { onClose: () => void }) {
   const pages: Hit[] = (
     [
       ['Tables', '/', true],
+      ['New takeaway', '/takeaway', can('takeaway.create')],
       ['Menu', '/menu', can('menu.manage')],
       ['Order History', '/orders', can('history.view')],
       ['Statistics', '/statistics', can('report.view')],

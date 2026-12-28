@@ -29,7 +29,8 @@ export const groupLabel = (list: TableDoc[]): string =>
 export const ticketDto = (t: TicketDoc): Ticket => ({
   id: String(t._id),
   token: t.token,
-  servingTable: { id: String(t.servingTable.id), label: t.servingTable.label },
+  // Only orders of a table are shown this way.
+  servingTable: { id: String(t.servingTable!.id), label: t.servingTable!.label },
   waiter: { id: String(t.waiter.id), name: t.waiter.name },
   submittedAt: t.submittedAt.toISOString(),
   lines: t.lines.map((l) => ({

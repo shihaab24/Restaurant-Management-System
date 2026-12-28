@@ -24,6 +24,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'flow', testMatch: /flow\.spec\.ts/ },
+    { name: 'takeaway', testMatch: /takeaway\.spec\.ts/ },
     { name: 'screens', testMatch: /screens\.spec\.ts/ },
   ],
   webServer: {

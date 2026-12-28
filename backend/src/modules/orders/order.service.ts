@@ -1,7 +1,7 @@
 import { dietOf, type SubmitTicket } from '@ahvanam/shared';
 import { now } from '../../common/clock.js';
 import { inTransaction, newId, oid, type Tenant, type Tx } from '../../common/db.js';
-import { conflict, notFound, rule } from '../../common/errors.js';
+import { AppError, conflict, notFound, rule } from '../../common/errors.js';
 import type { Staff } from '../../common/http.js';
 import { checkSameRequest, type Idempotency } from '../../common/idempotency.js';
 import { categories, items } from '../menu/menu.models.js';
@@ -10,8 +10,15 @@ import { sessions, tickets, type LineDoc } from '../sessions/session.models.js';
 import { changeSession, sessionService, ticketDto } from '../sessions/session.service.js';
 import { tables } from '../tables/table.model.js';
 
-/** Names and prices come from the menu in the database. The client sends only ids and quantities. */
-async function priceLines(tx: Tx, t: Tenant, input: SubmitTicket['lines']): Promise<LineDoc[]> {
+/**
+ * Names and prices come from the menu in the database. The client sends only ids and quantities. A line that
+ * cannot be ordered gives the reason in its place, so a screen can show all of them at once.
+ */
+export async function checkLines(
+  t: Tenant,
+  input: SubmitTicket['lines'],
+  tx?: Tx,
+): Promise<(LineDoc | AppError)[]> {
   const [found, cats] = [
     await items.find(t, { _id: { $in: input.map((l) => oid(l.itemId)) } }, tx),
     await categories.find(t, {}, tx),
@@ -19,34 +26,35 @@ async function priceLines(tx: Tx, t: Tenant, input: SubmitTicket['lines']): Prom
   return input.map((l) => {
     const item = found.find((i) => String(i._id) === l.itemId);
     if (!item || item.state !== 'visible')
-      throw rule(
+      return rule(
         'ITEM_UNAVAILABLE',
         `${item?.name.en ?? 'A dish'} is no longer on the menu. Remove it from the cart.`,
         { itemId: l.itemId },
       );
     const option = item.options.find((o) => String(o._id) === l.optionId);
     if (item.choiceLabel ? !option : l.optionId !== null)
-      throw rule(
+      return rule(
         'CHOICE_CHANGED',
         `The choices for ${item.name.en} have changed. Add it to the cart again.`,
         { itemId: l.itemId },
       );
-    const addOns = l.addOnIds.map((id) => {
+    const addOns = l.addOnIds.flatMap((id) => {
       const a = item.addOns.find((x) => String(x._id) === id);
-      if (!a)
-        throw rule(
-          'ADD_ON_CHANGED',
-          `An add-on for ${item.name.en} is no longer offered. Add it to the cart again.`,
-          { itemId: l.itemId },
-        );
-      return { name: a.name.en, pricePaise: a.pricePaise };
+      return a ? [{ addOnId: a._id, name: a.name.en, pricePaise: a.pricePaise }] : [];
     });
+    if (addOns.length < l.addOnIds.length)
+      return rule(
+        'ADD_ON_CHANGED',
+        `An add-on for ${item.name.en} is no longer offered. Add it to the cart again.`,
+        { itemId: l.itemId },
+      );
     return {
       _id: newId(),
       itemId: item._id,
       name: item.name.en,
       category: cats.find((c) => c._id.equals(item.categoryId))?.name.en ?? '',
       option: option?.name.en ?? null,
+      optionId: option?._id ?? null,
       diet: dietOf(item.diet),
       unitPricePaise: option ? option.pricePaise : item.pricePaise!,
       addOns,
@@ -56,7 +64,14 @@ async function priceLines(tx: Tx, t: Tenant, input: SubmitTicket['lines']): Prom
     };
   });
 }
-const pad = (n: number, w: number) => String(n).padStart(w, '0');
+/** The same, for saving: the first line that cannot be ordered stops everything. */
+export async function priceLines(tx: Tx, t: Tenant, input: SubmitTicket['lines']): Promise<LineDoc[]> {
+  return (await checkLines(t, input, tx)).map((l) => {
+    if (l instanceof AppError) throw l;
+    return l;
+  });
+}
+export const pad = (n: number, w: number) => String(n).padStart(w, '0');
 
 export const orderService = {
   async submit(s: Staff, tableId: string, input: SubmitTicket, key: Idempotency) {
@@ -89,6 +104,7 @@ export const orderService = {
           sessionId: session._id,
           dayId: session.dayId,
           businessDate: session.businessDate,
+          orderType: 'DINE_IN',
           token: `${outlet.code}-${table.label}-S${pad(session.number, 3)}-K${pad(session.ticketCount, 2)}`,
           servingTable: { id: table._id, label: table.label },
           waiter: s.actor,

@@ -22,10 +22,12 @@ import {
   formatBusinessDate,
   formatPaise,
   formatPaiseShort,
+  hourName,
   localDate,
   periodRange,
   shiftPeriod,
   type Report,
+  type TypeFigures,
 } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { call } from '../../lib/api';
@@ -212,6 +214,7 @@ function Panel({
   head,
   rows,
   empty,
+  nothing = 'No bills in this period',
   children,
 }: {
   id: string;
@@ -220,6 +223,7 @@ function Panel({
   head: [string, string];
   rows: [ReactNode, string][];
   empty: boolean;
+  nothing?: string;
   children: ReactNode;
 }) {
   const [table, setTable] = useState(false);
@@ -244,7 +248,7 @@ function Panel({
       </header>
       <div className="plot">
         {empty ? (
-          <Empty icon={ChartLineUp} title="No bills in this period" />
+          <Empty icon={ChartLineUp} title={nothing} />
         ) : table ? (
           <div className="t-wrap" tabIndex={0} role="region" aria-label={`${title}, table`}>
             <table className="mini">
@@ -289,6 +293,81 @@ function Tip({ active, payload, text }: TipProps) {
   );
 }
 
+type Hour = Report['takeaway']['hours'][number];
+const hourSpan = (h: number) => `${hourName(h)} to ${hourName(h + 1)}`;
+
+function Dishes({ items }: { items: Report['topItems'] }) {
+  const most = Math.max(1, ...items.map((i) => i.quantity));
+  return (
+    <div className="hbars">
+      {items.slice(0, 5).map((i) => (
+        <div className="hbar" key={i.id} title={`${i.name}: ${plural(i.quantity, 'plate')}`}>
+          <span className="hname" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {i.name}
+          </span>
+          <span className="htrack">
+            <span className="mark hfill" style={{ width: `${(i.quantity / most) * 100}%` }} />
+          </span>
+          <b>{i.quantity}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Dine-in and takeaway side by side. Together they are always the figures at the top of the page. */
+function ByType({ r }: { r: Report }) {
+  const { dineIn, takeaway } = r.byType;
+  const m = r.metrics;
+  const share = (bp: number) => `${(bp / 100).toFixed(1)}%`;
+  const rows: [string, (f: TypeFigures) => string, string][] = [
+    ['Bills', (f) => f.billCount.toLocaleString('en-IN'), m.billCount.toLocaleString('en-IN')],
+    ['Billed sales', (f) => formatPaise(f.billedPaise), formatPaise(m.billedPaise)],
+    ['Before GST', (f) => formatPaise(f.netPaise), formatPaise(m.netPaise)],
+    ['GST', (f) => formatPaise(f.gstPaise), formatPaise(m.gstPaise)],
+    ['Average bill', (f) => formatPaise(f.averagePaise), formatPaise(m.averagePaise)],
+    ['Share of sales', (f) => share(f.shareBp), share(dineIn.shareBp + takeaway.shareBp)],
+    ['Void bills', (f) => f.voidedBills.toLocaleString('en-IN'), m.voidedBills.toLocaleString('en-IN')],
+    ['Void amount', (f) => formatPaise(f.voidedPaise), formatPaise(m.voidedPaise)],
+  ];
+  return (
+    <article className="card chart whole">
+      <header>
+        <div>
+          <h2>Dine-in and Takeaway</h2>
+          <p>Sales include GST. Void bills are shown apart and are in no other figure.</p>
+        </div>
+      </header>
+      <div className="t-wrap" tabIndex={0} role="region" aria-label="Dine-in and takeaway, table">
+        <table className="mini by-type">
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr">Figure</span>
+              </th>
+              <th scope="col">Dine-in</th>
+              <th scope="col">Takeaway</th>
+              <th scope="col">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, of, total]) => (
+              <tr key={label}>
+                <td>{label}</td>
+                <td className="mono">{of(dineIn)}</td>
+                <td className="mono">{of(takeaway)}</td>
+                <td className="mono">
+                  <b>{total}</b>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  );
+}
+
 function Charts({ r, period, today, linked }: { r: Report; period: Period; today: string; linked: boolean }) {
   const { motion } = useLook();
   const calm = !motion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -301,8 +380,20 @@ function Charts({ r, period, today, linked }: { r: Report; period: Period; today
   const past = r.trend.filter((t) => period === 'day' || t.key <= today);
   const line = r.trend.map((t) => (past.includes(t) ? t : { ...t, billedPaise: null }));
   const axis = { tickLine: false, axisLine: false, tick: { className: 'tick' } } as const;
-  const most = Math.max(1, ...r.topItems.map((i) => i.quantity));
-  const top = r.topItems.slice(0, 5);
+  // Quiet hours between busy ones are shown as empty, so the gaps are real.
+  const used = r.takeaway.hours.map((h) => h.hour);
+  const first = Math.min(...used);
+  const hours: Hour[] = used.length
+    ? Array.from(
+        { length: Math.max(...used) - first + 1 },
+        (_, i) =>
+          r.takeaway.hours.find((h) => h.hour === first + i) ?? {
+            hour: first + i,
+            billCount: 0,
+            billedPaise: 0,
+          },
+      )
+    : [];
   // Four colours are proven easy to tell apart. More categories are folded into the last one.
   const cats =
     r.categories.length > 4
@@ -384,19 +475,7 @@ function Charts({ r, period, today, linked }: { r: Report; period: Period; today
         empty={none}
         rows={r.topItems.map((i) => [i.name, String(i.quantity)])}
       >
-        <div className="hbars">
-          {top.map((i) => (
-            <div className="hbar" key={i.id} title={`${i.name}: ${plural(i.quantity, 'plate')}`}>
-              <span className="hname" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {i.name}
-              </span>
-              <span className="htrack">
-                <span className="mark hfill" style={{ width: `${(i.quantity / most) * 100}%` }} />
-              </span>
-              <b>{i.quantity}</b>
-            </div>
-          ))}
-        </div>
+        <Dishes items={r.topItems} />
       </Panel>
       <Panel
         id="cats"
@@ -466,6 +545,53 @@ function Charts({ r, period, today, linked }: { r: Report; period: Period; today
           </div>
         </article>
       )}
+      <ByType r={r} />
+      <Panel
+        id="half away-top"
+        title="Top Takeaway Dishes"
+        sub="Plates billed as takeaway"
+        head={['Dish', 'Plates']}
+        empty={!r.byType.takeaway.billCount}
+        nothing="No takeaway bills in this period"
+        rows={r.takeaway.topItems.map((i) => [i.name, String(i.quantity)])}
+      >
+        <Dishes items={r.takeaway.topItems} />
+      </Panel>
+      <Panel
+        id="half away-hours"
+        title="Busy Takeaway Hours"
+        sub="Takeaway bills by the hour they were made"
+        head={['Hour', 'Bills']}
+        empty={!r.byType.takeaway.billCount}
+        nothing="No takeaway bills in this period"
+        rows={r.takeaway.hours.map((h) => [hourSpan(h.hour), String(h.billCount)])}
+      >
+        <ResponsiveContainer width="100%" height={250}>
+          <BarChart data={hours} margin={{ top: 16, right: 4, bottom: 0, left: 0 }} accessibilityLayer>
+            <CartesianGrid vertical={false} stroke="var(--grid)" />
+            <XAxis dataKey="hour" tickFormatter={hourName} {...axis} minTickGap={12} />
+            <YAxis {...axis} width={36} allowDecimals={false} />
+            <Tooltip
+              cursor={{ fill: 'var(--tint)' }}
+              content={
+                <Tip
+                  text={(d: Hour) => [
+                    plural(d.billCount, 'bill'),
+                    `${hourSpan(d.hour)}, ${formatPaise(d.billedPaise)}`,
+                  ]}
+                />
+              }
+            />
+            <Bar
+              dataKey="billCount"
+              fill="var(--c1)"
+              maxBarSize={24}
+              radius={[4, 4, 0, 0]}
+              isAnimationActive={!calm}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </Panel>
     </section>
   );
 }

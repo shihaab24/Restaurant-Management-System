@@ -62,6 +62,7 @@ Phones on your Wi-Fi cannot reach `localhost`. Until there is a staging server, 
 | `npm run check` | Types, lint, format, tests and build |
 | `npm test` | All tests except the browser ones |
 | `npm run e2e` | The full flow in Chrome, then a picture of every screen in `docs/screens`. Stop `npm run local` first |
+| `npm run migrate:order-type -w backend` | Marks old orders and bills as dine-in. Without `--apply` it only counts them and changes nothing |
 | `npm run provision -w backend` | Makes a real business, outlet and first admin. Run it without options to see what it needs |
 | `npm run import-menu -w backend` | Loads a menu file from the command line |
 | `npm run auth-unblock -w backend` | Clears the sign-in limits for one email |

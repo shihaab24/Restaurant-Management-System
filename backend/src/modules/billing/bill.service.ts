@@ -6,6 +6,8 @@ import {
   formatPaise,
   lineTotal,
   localDate,
+  orderLabel,
+  orderTypeOf,
   type Bill,
   type BillPreview,
   type TaxConfig,
@@ -31,12 +33,12 @@ import { bills, nextNumber, type BillDoc, type BillLineDoc } from './bill.models
 export const SAC_CODE = '996331';
 const unique = (v: string[]) => [...new Set(v)];
 
-const linesOf = (list: TicketDoc[]): BillLineDoc[] =>
+export const linesOf = (list: TicketDoc[]): BillLineDoc[] =>
   billable(list).map(({ ticket, line, quantity }) => ({
     _id: line._id,
     itemId: line.itemId,
     token: ticket.token,
-    servingTable: ticket.servingTable.label,
+    servingTable: ticket.servingTable?.label ?? '',
     name: line.name,
     category: line.category,
     option: line.option,
@@ -47,7 +49,7 @@ const linesOf = (list: TicketDoc[]): BillLineDoc[] =>
   }));
 const lineDto = ({ _id, itemId: _i, category: _c, ...l }: BillLineDoc) => ({ ...l, id: String(_id) });
 
-async function toDto(t: Tenant, b: BillDoc): Promise<Bill> {
+export async function toDto(t: Tenant, b: BillDoc): Promise<Bill> {
   const [day, linked] = await Promise.all([
     days.findOne(t, { _id: b.dayId }),
     bills.find(t, { _id: { $in: [b.replacesId, b.replacedById].filter((x) => x !== null) } }),
@@ -60,6 +62,8 @@ async function toDto(t: Tenant, b: BillDoc): Promise<Bill> {
   return {
     ...b,
     id: String(b._id),
+    orderType: orderTypeOf(b),
+    takeawayNumber: b.takeawayNumber ?? null,
     issuedAt: b.issuedAt.toISOString(),
     issuedBy: who(b.issuedBy),
     startedAt: b.startedAt.toISOString(),
@@ -88,6 +92,8 @@ type NewBill = Pick<
   | 'dayId'
   | 'businessDate'
   | 'startedAt'
+  | 'orderType'
+  | 'takeawayNumber'
   | 'tables'
   | 'tokens'
   | 'waiters'
@@ -100,7 +106,7 @@ type NewBill = Pick<
   | 'requestHash'
 >;
 /** The number follows the financial year of the date printed on the bill. */
-async function issue(tx: Tx, s: Staff, o: OutletDoc, tax: TaxConfig, data: NewBill): Promise<BillDoc> {
+export async function issue(tx: Tx, s: Staff, o: OutletDoc, tax: TaxConfig, data: NewBill): Promise<BillDoc> {
   const financialYear = financialYearLabel(localDate(now(), o.timezone));
   const sequence = await nextNumber(tx, s.outletId, 'invoice', financialYear);
   return bills.create(
@@ -213,6 +219,8 @@ export const billService = {
         dayId: session.dayId,
         businessDate: session.businessDate,
         startedAt: session.startedAt,
+        orderType: 'DINE_IN',
+        takeawayNumber: null,
         tables: await labels(s, session.tableIds, tx),
         tokens: orders.map((t) => t.token),
         waiters: unique(orders.map((t) => t.waiter.name)),
@@ -279,6 +287,13 @@ export const billService = {
       const day = (await days.update(s, { _id: b.dayId }, { $inc: { version: 1 } }, tx))!;
       if (s.role !== 'admin' && day.status !== 'open')
         throw forbidden('That day is closed, so only an admin can void this bill');
+      const takeaway = orderTypeOf(b) === 'TAKEAWAY';
+      if (takeaway && input.action === 'reopen')
+        throw rule('NO_TABLE', 'A takeaway has no table to reopen. Void it and start again instead.');
+      if (!takeaway && input.action === 'restart')
+        throw rule('NOT_TAKEAWAY', 'Only a takeaway can be started again. Reopen the table instead.');
+      if (input.action === 'restart' && day.status !== 'open')
+        throw rule('DAY_NOT_OPEN', 'A takeaway can be started again only while that day is open');
       await bills.update(
         s,
         { _id: b._id, status: 'issued' },
@@ -337,6 +352,8 @@ export const billService = {
           dayId: b.dayId,
           businessDate: b.businessDate,
           startedAt: b.startedAt,
+          orderType: orderTypeOf(b),
+          takeawayNumber: b.takeawayNumber ?? null,
           tables: b.tables,
           tokens: b.tokens,
           waiters: b.waiters,
@@ -355,7 +372,9 @@ export const billService = {
         ? `Corrected bill ${corrected.invoiceNumber} was issued`
         : input.action === 'reopen'
           ? 'The table was reopened'
-          : 'Voided only, no sale';
+          : input.action === 'restart'
+            ? 'To be entered again as a new takeaway'
+            : 'Voided only, no sale';
       const admins = (await memberships.inOrganization(s.organizationId, tx.session)).filter(
         (m) => m.role === 'admin' && m.status === 'active',
       );
@@ -363,6 +382,7 @@ export const billService = {
         await notify(tx, s.organizationId, 'bill-voided', u.email, id, {
           invoiceNumber: b.invoiceNumber,
           outlet: o.name,
+          order: orderLabel(b),
           total: formatPaise(b.totalPaise),
           by: s.actor.name,
           reason: input.reason,
@@ -382,6 +402,8 @@ export const billService = {
     const base: QueryFilter<BillDoc> = {};
     if (q.from || q.to) base.businessDate = { ...(q.from && { $gte: q.from }), ...(q.to && { $lte: q.to }) };
     if (q.table) base.tables = q.table;
+    // Older bills have no type, and they are all dine-in.
+    if (q.orderType) base.orderType = q.orderType === 'TAKEAWAY' ? 'TAKEAWAY' : { $ne: 'TAKEAWAY' };
     if (q.minPaise !== undefined || q.maxPaise !== undefined)
       base.totalPaise = {
         ...(q.minPaise !== undefined && { $gte: q.minPaise }),
@@ -390,6 +412,7 @@ export const billService = {
     if (q.q) {
       const typed = q.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const contains = new RegExp(typed, 'i');
+      const takeaway = /^takeaway\s*#?\s*0*(\d{1,6})$/i.exec(q.q)?.[1];
       base.$or = [
         { invoiceNumber: contains },
         // A token has the table in it, as in AHV-T1-S001-K01, and T1 must not find the tokens of T10.
@@ -404,6 +427,7 @@ export const billService = {
         },
         { 'issuedBy.name': contains },
         { waiters: contains },
+        ...(takeaway ? [{ orderType: 'TAKEAWAY' as const, takeawayNumber: Number(takeaway) }] : []),
       ];
     }
     const page: QueryFilter<BillDoc> = { ...base, ...(q.status && { status: q.status }) };
@@ -428,6 +452,8 @@ export const billService = {
       bills: list.map((b) => ({
         id: String(b._id),
         invoiceNumber: b.invoiceNumber,
+        orderType: orderTypeOf(b),
+        takeawayNumber: b.takeawayNumber ?? null,
         status: b.status,
         issuedAt: b.issuedAt.toISOString(),
         tables: b.tables,

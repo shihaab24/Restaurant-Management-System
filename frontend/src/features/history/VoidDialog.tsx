@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import type { z } from 'zod';
-import { api, formatPaise, type Bill, type VoidBill } from '@ahvanam/shared';
+import { api, formatPaise, orderLabel, orderTypeOf, type Bill, type VoidBill } from '@ahvanam/shared';
 import { ApiError, post } from '../../lib/api';
 import { useOutlet } from '../../lib/auth';
 import { plural, useAction } from '../../lib/hooks';
@@ -19,7 +20,11 @@ export function VoidDialog({
   onClose: () => void;
 }) {
   const { path } = useOutlet();
-  const [action, setAction] = useState<VoidBill['action']>(b.dayOpen ? 'reopen' : 'correct');
+  const go = useNavigate();
+  const takeaway = orderTypeOf(b) === 'TAKEAWAY';
+  /** What lets the staff change the order. A takeaway has no table to reopen, so its dishes go into a new cart. */
+  const again = takeaway ? 'restart' : 'reopen';
+  const [action, setAction] = useState<VoidBill['action']>(b.dayOpen ? again : 'correct');
   const [reason, setReason] = useState('');
   const [remove, setRemove] = useState<Record<string, number>>({});
   const [tried, setTried] = useState(false);
@@ -45,6 +50,7 @@ export function VoidDialog({
             : `${b.invoiceNumber} is void`,
       );
       onDone(r);
+      if (action === 'restart') void go(`/takeaway?restart=${b.id}`);
     },
     failed: (e) => {
       if (e instanceof ApiError && e.code === 'ALREADY_VOID') onClose();
@@ -54,7 +60,7 @@ export function VoidDialog({
   return (
     <Dialog
       title={`Void ${b.invoiceNumber}?`}
-      sub={`${b.tables.join('+')} · ${formatPaise(b.totalPaise)}`}
+      sub={`${orderLabel(b)} · ${formatPaise(b.totalPaise)}`}
       alert
       onClose={onClose}
     >
@@ -77,16 +83,18 @@ export function VoidDialog({
               <input
                 type="radio"
                 name="action"
-                checked={action === 'reopen'}
+                checked={action === again}
                 disabled={!b.dayOpen}
-                onChange={() => setAction('reopen')}
+                onChange={() => setAction(again)}
               />
               <span>
-                <b>Reopen the table</b>
+                <b>{takeaway ? 'Start again' : 'Reopen the table'}</b>
                 <small>
-                  {b.dayOpen
-                    ? 'Guests are still here. Change the order, then bill again.'
-                    : 'Only possible while that day is open.'}
+                  {!b.dayOpen
+                    ? 'Only possible while that day is open.'
+                    : takeaway
+                      ? 'The same dishes go into a new cart. Change them, then bill again.'
+                      : 'Guests are still here. Change the order, then bill again.'}
                 </small>
               </span>
             </label>

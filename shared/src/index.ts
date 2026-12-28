@@ -5,5 +5,6 @@ export type * from './schemas/index.js';
 export { DIETS, dietOf, EVENT_TYPES, ITEM_STATES, MAX_LINES, TABLE_STATUSES } from './schemas/index.js';
 export * from './money.js';
 export * from './dates.js';
+export * from './orders.js';
 export * from './portions.js';
 export * from './gst.js';

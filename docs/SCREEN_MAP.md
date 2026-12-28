@@ -39,6 +39,8 @@ Totals: 279 designs used, 44 left out under §19.1, 32 screens derived.
 | GST settings and dated rates | missing, derived | `/settings` | Admin | 011 | Settings |
 | Bill review with CGST and SGST; changed-order warning | missing, derived | `/` | Admin, cashier | 011 | Table 02 - Bill |
 | 80 mm receipt and DUPLICATE reprint | missing, derived | `print` | Admin, cashier | 011 | View Invoice |
+| Takeaway: menu and cart, bill check, blocked day or GST, number screen | missing, derived | `/takeaway` | Admin, cashier | 016 | Order page, bill review |
+| Takeaway on the bill and kitchen slip, history filter, statistics by order type | missing, derived | `/orders`, `/statistics` | By permission | 016 | Bill, order history, statistics cards |
 | Bill detail, void, reopen table, corrected bill | missing, derived | `/orders` | Admin, cashier | 012 | Order details, Cancel Order |
 | Quarter and financial-year views, combined outlets | missing, derived | `/statistics` | Admin, cashier (combined: admin) | 013 | Statistics |
 | Daily summary email | missing, derived | `email` | Admin | 013 | Statistics cards |

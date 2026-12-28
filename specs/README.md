@@ -21,5 +21,6 @@ All of 001 to 013 were built in autonomous mode (§22.1) and are **Built, pendin
 | [013-statistics-and-summary](013-statistics-and-summary/spec.md) | Built, pending review |
 | 014-hardening-and-pilot | Not started. Needs staff, real devices and a printer |
 | 015-new-outlet-onboarding | Not started |
+| [016-takeaway-orders](016-takeaway-orders/spec.md) | Built, pending review |
 
 §23.1 mentions `001-project-setup/ahwanam-phase-1-2-spec.md`. That file was not in the project when the build started, and nothing it describes had been built, so 001 to 004 were written from the constitution.
