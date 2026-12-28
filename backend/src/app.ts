@@ -26,6 +26,7 @@ import { organizationReportRoutes, reportRoutes } from './modules/reports/report
 import { sessionRoutes } from './modules/sessions/session.routes.js';
 import { staffRoutes } from './modules/staff/staff.routes.js';
 import { tableRoutes } from './modules/tables/table.routes.js';
+import { takeawayRoutes } from './modules/takeaway/takeaway.routes.js';
 import { openApi } from './openapi.js';
 
 export function createApp(): Express {
@@ -101,6 +102,7 @@ export function createApp(): Express {
   app.use(`${outlet}/tables/:tableId/tickets`, orderRoutes);
   app.use(`${outlet}/tables`, tableRoutes);
   app.use(`${outlet}/sessions`, sessionRoutes);
+  app.use(`${outlet}/takeaway`, takeawayRoutes);
   app.use(`${outlet}/bills`, billRoutes);
   app.use(`${outlet}/reports`, reportRoutes);
   app.use(outlet, outletRoutes);

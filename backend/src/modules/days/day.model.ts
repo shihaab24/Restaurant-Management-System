@@ -19,6 +19,8 @@ export interface DayDoc extends Tenant {
   closedLate: boolean;
   /** Gives each party its number for the day. */
   sessionCount: number;
+  /** Gives each takeaway its number for the day. */
+  takeawayCount?: number;
   /** Raised by anything that depends on the day being open, so it cannot be closed at the same moment. */
   version: number;
   /** Set once the people in charge were told that this day was forgotten. */
@@ -35,6 +37,7 @@ const schema = new Schema<DayDoc>(
     closedBy: { type: new Schema(actorSchema, { _id: false }), default: null },
     closedLate: { type: Boolean, default: false },
     sessionCount: { type: Number, default: 0 },
+    takeawayCount: { type: Number, default: 0 },
     version: { type: Number, default: 0 },
     reminded: { type: Boolean, default: false },
   },

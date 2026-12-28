@@ -1,4 +1,5 @@
 import { Schema, model } from 'mongoose';
+import { ORDER_TYPES, type OrderType } from '@ahvanam/shared';
 import {
   actorSchema,
   tenantFields,
@@ -77,10 +78,12 @@ export interface LineDoc {
   name: string;
   category: string;
   option: string | null;
+  /** Which portion or variant it was. Older lines have only its name. */
+  optionId?: Id | null;
   /** 'egg' only in older records. Read it through dietOf(). */
   diet: 'veg' | 'non_veg' | 'egg';
   unitPricePaise: number;
-  addOns: { name: string; pricePaise: number }[];
+  addOns: { addOnId?: Id; name: string; pricePaise: number }[];
   quantity: number;
   cancelledQuantity: number;
   cancellations: CancellationDoc[];
@@ -90,8 +93,12 @@ export interface TicketDoc extends Tenant {
   sessionId: Id;
   dayId: Id;
   businessDate: string;
+  /** Missing on records from before takeaway. Read it through orderTypeOf(). */
+  orderType?: OrderType;
+  takeawayNumber?: number | null;
   token: string;
-  servingTable: { id: Id; label: string };
+  /** A takeaway has none, and its sessionId belongs to no table session. */
+  servingTable?: { id: Id; label: string };
   waiter: Actor;
   submittedAt: Date;
   lines: LineDoc[];
@@ -104,6 +111,8 @@ const ticket = new Schema<TicketDoc>(
     sessionId: { type: Schema.Types.ObjectId, required: true },
     dayId: { type: Schema.Types.ObjectId, required: true },
     businessDate: { type: String, required: true },
+    orderType: { type: String, enum: ORDER_TYPES, default: 'DINE_IN' },
+    takeawayNumber: { type: Number, default: null },
     token: { type: String, required: true },
     servingTable: { id: Schema.Types.ObjectId, label: String },
     waiter: actorSchema,
@@ -114,9 +123,10 @@ const ticket = new Schema<TicketDoc>(
         name: String,
         category: String,
         option: { type: String, default: null },
+        optionId: { type: Schema.Types.ObjectId, default: null },
         diet: { type: String, enum: ['veg', 'non_veg', 'egg'] },
         unitPricePaise: Number,
-        addOns: [{ _id: false, name: String, pricePaise: Number }],
+        addOns: [{ _id: false, addOnId: Schema.Types.ObjectId, name: String, pricePaise: Number }],
         quantity: Number,
         cancelledQuantity: { type: Number, default: 0 },
         cancellations: [{ _id: false, quantity: Number, reason: String, by: actorSchema, at: Date }],
