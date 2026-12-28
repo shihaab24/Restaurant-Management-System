@@ -14,6 +14,7 @@
     "provision": "tsx --env-file=.env scripts/provision.ts",
     "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
     "import-menu": "tsx --env-file=.env scripts/import-menu.ts",
+    "migrate:order-type": "tsx --env-file=.env scripts/migrate-order-type.ts",
     "auth-unblock": "tsx --env-file=.env scripts/auth-unblock.ts",
     "local": "tsx scripts/local.ts"
   },
