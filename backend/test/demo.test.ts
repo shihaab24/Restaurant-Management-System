@@ -22,6 +22,7 @@ describe('demo data', () => {
     expect(isGstin(o.tax.gstin)).toBe(true);
     expect(o.tax.legalName).toMatch(/DEMO/);
     expect(await Bill.countDocuments()).toBeGreaterThan(80);
+    expect(await Bill.countDocuments({ orderType: 'TAKEAWAY' })).toBeGreaterThan(20);
     expect(await Notification.countDocuments()).toBe(0);
     for (const role of ['admin', 'cashier', 'waiter']) {
       const { token } = await signIn(`${role}@demo.test`);
