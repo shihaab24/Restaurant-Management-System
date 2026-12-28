@@ -104,3 +104,9 @@ export function formatWait(seconds: number): string {
   if (seconds < 3600) return say(Math.ceil(seconds / 60), 'minute');
   return say(Math.ceil(seconds / 3600), 'hour');
 }
+
+/** 13 is "1 pm", and hours past midnight go on counting: 25 is "1 am". */
+export const hourName = (hour: number): string => {
+  const h = hour % 24;
+  return `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+};

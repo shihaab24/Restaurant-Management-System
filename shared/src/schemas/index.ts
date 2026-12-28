@@ -3,6 +3,7 @@
  * which makes every response an explicit field allow-list. OpenAPI is generated from these.
  */
 import { z } from 'zod';
+import { ORDER_TYPES } from '../orders.js';
 import { PERMISSIONS, ROLES } from '../permissions/index.js';
 import {
   businessDate,
@@ -411,13 +412,15 @@ export const cartLine = z.strictObject({
   quantity,
 });
 export const MAX_LINES = 60;
+const cartLines = <L extends z.ZodType>(line: L) =>
+  z
+    .array(line)
+    .min(1, 'The cart is empty')
+    .max(MAX_LINES, `Send at most ${MAX_LINES} different dishes at once. Send this order in two parts.`);
 export const submitTicket = z.strictObject({
   /** The party the waiter was serving, or null for a new party. */
   expectedSessionId: objectId.nullable(),
-  lines: z
-    .array(cartLine)
-    .min(1, 'The cart is empty')
-    .max(MAX_LINES, `Send at most ${MAX_LINES} different dishes at once. Send this order in two parts.`),
+  lines: cartLines(cartLine),
 });
 export type SubmitTicket = z.infer<typeof submitTicket>;
 const pricedName = z.object({ name: z.string(), pricePaise: z.number() });
@@ -495,9 +498,11 @@ export const billPreview = z.object({
   ...totals,
 });
 export type BillPreview = z.infer<typeof billPreview>;
+const orderKind = { orderType: z.enum(ORDER_TYPES), takeawayNumber: z.number().nullable() };
 export const bill = z.object({
   id,
   invoiceNumber: z.string(),
+  ...orderKind,
   status: z.enum(['issued', 'void']),
   issuedAt: iso,
   issuedBy: actor,
@@ -536,7 +541,7 @@ export const bill = z.object({
       reason: z.string(),
       by: actor,
       at: iso,
-      action: z.enum(['reopen', 'correct', 'void_only']),
+      action: z.enum(['reopen', 'restart', 'correct', 'void_only']),
     })
     .nullable(),
   replaces: z.object({ id, invoiceNumber: z.string() }).nullable(),
@@ -545,6 +550,8 @@ export const bill = z.object({
 export type Bill = z.infer<typeof bill>;
 export const voidBill = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('reopen'), reason }),
+  /** Takeaway only: the same dishes go into a new cart. */
+  z.strictObject({ action: z.literal('restart'), reason }),
   z.strictObject({ action: z.literal('void_only'), reason }),
   z.strictObject({
     action: z.literal('correct'),
@@ -570,6 +577,7 @@ export const billQuery = z.strictObject({
   from: businessDate.optional(),
   to: businessDate.optional(),
   status: z.enum(['issued', 'void']).optional(),
+  orderType: z.enum(ORDER_TYPES).optional(),
   minPaise: moneyQuery.optional(),
   maxPaise: moneyQuery.optional(),
   cursor: z.string().max(100).optional(),
@@ -578,6 +586,7 @@ export const billQuery = z.strictObject({
 export const billSummary = z.object({
   id,
   invoiceNumber: z.string(),
+  ...orderKind,
   status: z.enum(['issued', 'void']),
   issuedAt: iso,
   tables: z.array(z.string()),
@@ -591,6 +600,47 @@ export const billList = z.object({
   bills: z.array(billSummary),
   nextCursor: z.string().nullable(),
   counts: z.object({ all: z.number(), issued: z.number(), void: z.number() }),
+});
+
+/* ---------- takeaway ---------- */
+/** Whether a takeaway can be billed now, so nobody fills a cart for nothing. */
+export const takeawayState = z.object({
+  day: z.enum(['open', 'closed', 'overdue']),
+  /** Tax details that are still missing. */
+  missing: z.array(z.string()),
+});
+export const takeawayQuoteRequest = z.strictObject({ lines: cartLines(cartLine) });
+export const takeawayQuote = z.object({
+  /** In the order they were sent. */
+  lines: z.array(
+    z.object({
+      name: z.string(),
+      option: z.string().nullable(),
+      addOns: z.array(pricedName),
+      quantity: z.number(),
+      unitPricePaise: z.number(),
+      amountPaise: z.number(),
+      /** Why this dish cannot be billed, for example because it left the menu. */
+      problem: z.string().nullable(),
+    }),
+  ),
+  /** Missing while a line has a problem. */
+  bill: z.object({ rateBp: z.number(), priceMode: z.enum(['inclusive', 'exclusive']), ...totals }).nullable(),
+});
+export type TakeawayQuote = z.infer<typeof takeawayQuote>;
+const seenPaise = z.number().int().min(0).max(1e12);
+export const takeawayRequest = z.strictObject({
+  /** The amounts are only what the cashier saw. The server uses its own and refuses when they differ. */
+  lines: cartLines(z.strictObject({ ...cartLine.shape, expectedAmountPaise: seenPaise })),
+  expectedTotalPaise: seenPaise,
+  /** The voided takeaway that this one was started from. */
+  replacesBillId: objectId.nullable(),
+});
+export type TakeawayRequest = z.infer<typeof takeawayRequest>;
+export const takeawayRestart = z.object({
+  billId: id,
+  invoiceNumber: z.string(),
+  lines: z.array(cartLine),
 });
 
 /* ---------- reports ---------- */
@@ -610,10 +660,30 @@ export const metrics = z.object({
   voidedPaise: z.number(),
 });
 export type Metrics = z.infer<typeof metrics>;
+/** Voided bills are counted apart, never inside the other figures. */
+export const typeFigures = z.object({
+  billCount: z.number(),
+  billedPaise: z.number(),
+  netPaise: z.number(),
+  gstPaise: z.number(),
+  averagePaise: z.number(),
+  /** Share of billed sales in basis points. Both together are 10,000, or 0 when nothing was sold. */
+  shareBp: z.number(),
+  voidedBills: z.number(),
+  voidedPaise: z.number(),
+});
+export type TypeFigures = z.infer<typeof typeFigures>;
+const topItem = z.object({ id, name: z.string(), quantity: z.number() });
 export const report = z.object({
   from: z.string(),
   to: z.string(),
   metrics,
+  byType: z.object({ dineIn: typeFigures, takeaway: typeFigures }),
+  takeaway: z.object({
+    topItems: z.array(topItem),
+    /** Every hour of the day that had a takeaway, 0 to 23, in the outlet's time. */
+    hours: z.array(z.object({ hour: z.number(), billCount: z.number(), billedPaise: z.number() })),
+  }),
   previous: z.object({ from: z.string(), to: z.string(), billedPaise: z.number(), billCount: z.number() }),
   trend: z.array(
     z.object({
@@ -624,7 +694,7 @@ export const report = z.object({
       billCount: z.number(),
     }),
   ),
-  topItems: z.array(z.object({ id, name: z.string(), quantity: z.number() })),
+  topItems: z.array(topItem),
   categories: z.array(z.object({ name: z.string(), amountPaise: z.number() })),
 });
 export type Report = z.infer<typeof report>;
