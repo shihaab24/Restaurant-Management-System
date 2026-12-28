@@ -155,6 +155,50 @@ test('admin screens', async ({ browser }) => {
     await page.getByRole('link', { name: 'Add items' }).click();
     await page.getByRole('button', { name: 'Add Demo Chicken Dum Biryani' }).click();
   });
+  const phoneCart = async () => {
+    const view = page.getByRole('button', { name: /^(View|Check) cart$/ });
+    if (await view.isVisible()) await view.click();
+  };
+  const fresh = async () => {
+    await page.goto('/takeaway');
+    await expect(page.getByRole('button', { name: 'Add Demo Palak Dal', exact: true })).toBeVisible();
+    // The cart stays on the device, so the second size finds the dishes of the first.
+    if (await page.getByText('Cart is empty').or(page.getByText('The cart is empty')).first().isVisible()) {
+      await page.getByRole('button', { name: 'Add Demo Palak Dal', exact: true }).click();
+      await page.getByRole('button', { name: 'Add Demo Butter Naan', exact: true }).click();
+      await phoneCart();
+    } else {
+      await phoneCart();
+      const keep = page.getByRole('button', { name: 'Keep it' });
+      if (await keep.isVisible()) await keep.click();
+    }
+  };
+  const review = async () => {
+    await fresh();
+    await page.getByRole('button', { name: 'Generate bill' }).last().click();
+    await expect(page.getByRole('dialog', { name: 'Bill for takeaway' }).getByText('CGST')).toBeVisible();
+  };
+  await shot(page, 'takeaway', go(page, '/takeaway'));
+  await shot(page, 'takeaway-cart', fresh);
+  await shot(page, 'takeaway-review', review);
+  await page.setViewportSize(SIZES.desktop);
+  await review();
+  await page
+    .getByRole('dialog', { name: 'Bill for takeaway' })
+    .getByRole('button', { name: 'Generate bill' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Print kitchen slip' })).toBeVisible();
+  const sold = page.url();
+  await shot(page, 'takeaway-done', go(page, sold));
+  const openBill = async () => {
+    await page.goto(sold);
+    await page.getByRole('button', { name: 'View or void this bill' }).click();
+  };
+  await shot(page, 'takeaway-bill', openBill);
+  await shot(page, 'takeaway-void', async () => {
+    await openBill();
+    await page.getByRole('button', { name: 'Void', exact: true }).click();
+  });
   await shot(page, 'menu', go(page, '/menu'));
   await shot(page, 'menu-dish', click('/menu', 'Edit Demo Chicken Dum Biryani'));
   await shot(page, 'menu-categories', click('/menu', 'Categories'));
@@ -172,6 +216,7 @@ test('admin screens', async ({ browser }) => {
     await expect(page.getByText(/Fix \d+ problem/)).toBeVisible();
   });
   await shot(page, 'orders', go(page, '/orders'));
+  await shot(page, 'orders-takeaway', go(page, '/orders?type=takeaway'));
   await shot(page, 'order-bill', async () => {
     await page.goto('/orders');
     await page.locator('tbody tr').first().click();
@@ -199,11 +244,13 @@ test('admin screens', async ({ browser }) => {
     ['tables', '/'],
     ['menu', '/menu'],
     ['orders', '/orders'],
+    ['takeaway', '/takeaway'],
+    ['takeaway-done', sold],
     ['statistics', '/statistics'],
     ['staff', '/staff'],
     ['settings', '/settings'],
   ] as const)
-    await shot(page, `${name}-evening`, go(page, path), false);
+    await shot(page, `${name}-evening`, go(page, path), name.startsWith('takeaway'));
   await page.setViewportSize(SIZES.phone);
   await page.goto('/');
   await page.getByRole('button', { name: 'Open navigation' }).click();
