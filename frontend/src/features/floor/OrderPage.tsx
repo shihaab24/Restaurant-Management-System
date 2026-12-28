@@ -1,48 +1,24 @@
 import {
-  ArrowLeft,
   BowlFood,
   ClockCounterClockwise,
-  MagnifyingGlass,
-  Minus,
   PaperPlaneTilt,
-  Plus,
   ShoppingBag,
   Trash,
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import {
-  MAX_LINES,
-  api,
-  formatPaise,
-  formatTime,
-  type FloorTable,
-  type Menu,
-  type MenuItem,
-} from '@ahvanam/shared';
+import { MAX_LINES, api, formatPaise, formatTime, type FloorTable, type Menu } from '@ahvanam/shared';
 import { Page } from '../../app/Page';
 import { ApiError, isOffline, messageOf, post } from '../../lib/api';
 import { useOutlet } from '../../lib/auth';
 import { plural, useFloor, useMenu } from '../../lib/hooks';
 import { useLive } from '../../lib/live';
-import {
-  Btn,
-  Confirm,
-  Dialog,
-  Diet,
-  Empty,
-  Failed,
-  I,
-  IconBtn,
-  Loading,
-  Photo,
-  Skeleton,
-} from '../../ui/kit';
+import { Btn, Confirm, Empty, Failed, I, Loading, Skeleton } from '../../ui/kit';
 import { toast } from '../../ui/toast';
-import { photoOf, priceText } from '../menu/price';
-import { dropCart, leftCart, priceLine, useCart, type CartLine } from './cart';
+import { dropCart, leftCart, priceCart, priceLine, useCart, type CartLine } from './cart';
+import { CartLines, DishPicker, PhoneCart } from './picker';
 import { printSlip } from './slip';
 
 export function OrderPage() {
@@ -137,36 +113,14 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
   const go = useNavigate();
   const queries = useQueryClient();
   const cart = useCart(id, table.id, table.session?.id ?? null, me);
-  const [q, setQ] = useState('');
-  const [diet, setDiet] = useState<'all' | MenuItem['diet']>('all');
-  const [choose, setChoose] = useState<MenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [party, setParty] = useState<{ sessionId: string | null } | null>(null);
   const [clearing, setClearing] = useState(false);
-  const find = useDeferredValue(q.trim().toLowerCase());
 
   const items = useMemo(() => new Map(menu.items.map((i) => [i.id, i])), [menu]);
-  const shown = menu.items.filter(
-    (i) =>
-      i.state === 'visible' &&
-      (diet === 'all' || i.diet === diet) &&
-      (!find || `${i.name.en} ${i.name.te}`.toLowerCase().includes(find)),
-  );
-  const groups = menu.categories
-    .map((c) => ({
-      ...c,
-      items: shown
-        .filter((i) => i.categoryId === c.id)
-        .sort((a, b) => a.displayOrder - b.displayOrder || a.name.en.localeCompare(b.name.en)),
-    }))
-    .filter((c) => c.items.length);
-  const lines = cart.lines.map((l) => ({
-    l,
-    item: items.get(l.itemId),
-    ...priceLine(l, items.get(l.itemId)),
-  }));
+  const lines = priceCart(cart.lines, items);
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
   const total = lines.reduce((n, l) => n + l.totalPaise, 0);
   const stale = lines.filter((x) => !x.ok);
@@ -227,11 +181,6 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
       );
     cart.add(l);
   };
-  const tap = (i: MenuItem) =>
-    i.choiceLabel || i.addOns.length
-      ? setChoose(i)
-      : add({ itemId: i.id, optionId: null, addOnIds: [], quantity: 1 });
-
   const cartBody = (
     <>
       <div className="d-body">
@@ -276,39 +225,7 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
             <div>{error}</div>
           </div>
         )}
-        {lines.map(({ l, item, option, addOns, ok, totalPaise }, n) => (
-          <div className="line" key={`${l.itemId}.${l.optionId}.${l.addOnIds.join()}`}>
-            <div>
-              <b>{item?.name.en ?? 'A dish that was removed'}</b>
-              <small>
-                {[option?.name.en, ...addOns.map((a) => `+ ${a.name.en}`)].filter(Boolean).join(', ')}
-              </small>
-              {!ok && <small className="why">Not on the menu any more. Remove it.</small>}
-            </div>
-            <div className="qty">
-              <IconBtn
-                icon={l.quantity === 1 ? Trash : Minus}
-                label={
-                  l.quantity === 1
-                    ? `Remove ${item?.name.en ?? 'dish'}`
-                    : `One less ${item?.name.en ?? 'dish'}`
-                }
-                disabled={locked}
-                onClick={() => cart.setQuantity(n, l.quantity - 1)}
-              />
-              <span className="mono" aria-label={`Quantity ${l.quantity}`}>
-                {l.quantity}
-              </span>
-              <IconBtn
-                icon={Plus}
-                label={`One more ${item?.name.en ?? 'dish'}`}
-                disabled={locked || !ok}
-                onClick={() => cart.setQuantity(n, l.quantity + 1)}
-              />
-              <span className="mono amt">{formatPaise(totalPaise)}</span>
-            </div>
-          </div>
-        ))}
+        <CartLines lines={lines} locked={locked} setQuantity={cart.setQuantity} />
         {lines.length === 0 && (
           <Empty icon={ShoppingBag} title="The cart is empty">
             Tap dishes to add them. Nothing is sent until you press Send order.
@@ -359,108 +276,13 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
       }
     >
       <section className="order">
-        <div>
-          <div className="top">
-            <div className="inline">
-              <Link
-                className="icon-btn"
-                to={`/?table=${table.id}`}
-                aria-label="Back to tables"
-                title="Back to tables"
-              >
-                <I of={ArrowLeft} />
-              </Link>
-              <label className="search" style={{ minWidth: 0 }}>
-                <I of={MagnifyingGlass} />
-                <input
-                  type="search"
-                  placeholder="Search dishes"
-                  aria-label="Search dishes"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-              </label>
-              <select
-                aria-label="Food type"
-                style={{ flex: 'none', width: 116, backgroundColor: 'var(--card)' }}
-                value={diet}
-                onChange={(e) => setDiet(e.target.value as typeof diet)}
-              >
-                <option value="all">All food</option>
-                <option value="veg">Veg</option>
-                <option value="non_veg">Non-veg</option>
-              </select>
-            </div>
-            <div className="pills jump" role="group" aria-label="Jump to a category">
-              {groups.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="pill"
-                  onClick={() => document.getElementById(`cat-${c.id}`)?.scrollIntoView({ block: 'start' })}
-                >
-                  {c.name.en}
-                </button>
-              ))}
-            </div>
-          </div>
-          {groups.map((c) => (
-            <section key={c.id} id={`cat-${c.id}`} style={{ scrollMarginTop: 190 }}>
-              <h2 className="cat">{c.name.en}</h2>
-              <div className="rows">
-                {c.items.map((i) => {
-                  const n = cart.lines.filter((l) => l.itemId === i.id).reduce((a, l) => a + l.quantity, 0);
-                  return (
-                    <article className="card row-dish" key={i.id}>
-                      <div className="thumb">
-                        <Photo url={photoOf(i)} name="" icon={BowlFood} />
-                      </div>
-                      <div>
-                        <b title={i.name.en}>
-                          <Diet of={i.diet} />
-                          {i.name.en}
-                        </b>
-                        <span className="mono muted">{priceText(i)}</span>
-                        {n > 0 && <span className="in"> · {n} in cart</span>}
-                      </div>
-                      <Btn
-                        look={n ? 'oat' : 'ghost'}
-                        icon={Plus}
-                        disabled={locked}
-                        aria-label={`Add ${i.name.en}`}
-                        onClick={() => tap(i)}
-                      >
-                        Add
-                      </Btn>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-          {groups.length === 0 && (
-            <section className="card">
-              <Empty
-                icon={BowlFood}
-                title={menu.items.length ? 'No dishes match' : 'The menu is empty'}
-                action={
-                  menu.items.length ? (
-                    <Btn
-                      onClick={() => {
-                        setQ('');
-                        setDiet('all');
-                      }}
-                    >
-                      Show every dish
-                    </Btn>
-                  ) : undefined
-                }
-              >
-                {menu.items.length ? 'Try another word or food type.' : 'An admin needs to add dishes first.'}
-              </Empty>
-            </section>
-          )}
-        </div>
+        <DishPicker
+          menu={menu}
+          lines={cart.lines}
+          locked={locked}
+          back={{ to: `/?table=${table.id}`, label: 'Back to tables' }}
+          onAdd={add}
+        />
         <aside className="card cart" aria-label="Cart">
           <header className="d-head">
             <div>
@@ -483,19 +305,9 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
         </div>
       </section>
       {cartOpen && count > 0 && (
-        <PhoneCart label={table.label} onClose={() => setCartOpen(false)}>
+        <PhoneCart title={`Cart for ${table.label}`} sub="Not sent yet" onClose={() => setCartOpen(false)}>
           {cartBody}
         </PhoneCart>
-      )}
-      {choose && (
-        <Choices
-          item={choose}
-          onClose={() => setChoose(null)}
-          onAdd={(l) => {
-            add(l);
-            setChoose(null);
-          }}
-        />
       )}
       {clearing && (
         <Confirm
@@ -531,120 +343,5 @@ function Order({ table, menu, dayOpen }: { table: FloorTable; menu: Menu; dayOpe
         </Confirm>
       )}
     </Page>
-  );
-}
-
-/** On narrow screens the cart opens as a drawer. Wide screens already show it beside the menu. */
-function PhoneCart({
-  label,
-  onClose,
-  children,
-}: {
-  label: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  if (window.matchMedia('(min-width: 961px)').matches) return null;
-  return (
-    <Dialog drawer title={`Cart for ${label}`} sub="Not sent yet" onClose={onClose}>
-      {children}
-    </Dialog>
-  );
-}
-
-function Choices({
-  item,
-  onAdd,
-  onClose,
-}: {
-  item: MenuItem;
-  onAdd: (l: CartLine) => void;
-  onClose: () => void;
-}) {
-  const [optionId, setOption] = useState<string | null>(null);
-  const [addOnIds, setAddOns] = useState<string[]>([]);
-  const [quantity, setQuantity] = useState(1);
-  const [error, setError] = useState(false);
-  const { totalPaise, ok } = priceLine({ itemId: item.id, optionId, addOnIds, quantity }, item);
-  return (
-    <Dialog title={item.name.en} sub={item.description.en} onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (item.choiceLabel && !optionId) return setError(true);
-          onAdd({ itemId: item.id, optionId, addOnIds, quantity });
-        }}
-      >
-        <div className="d-body">
-          {item.choiceLabel && (
-            <fieldset className="plain">
-              <legend>{item.choiceLabel.en}, choose one</legend>
-              {item.options.map((o) => (
-                <label className="choice" key={o.id}>
-                  <input
-                    type="radio"
-                    name="option"
-                    checked={optionId === o.id}
-                    onChange={() => {
-                      setOption(o.id);
-                      setError(false);
-                    }}
-                  />
-                  <b>{o.name.en}</b>
-                  <span className="mono">{formatPaise(o.pricePaise)}</span>
-                </label>
-              ))}
-              {error && (
-                <em className="err" role="alert">
-                  Choose a {item.choiceLabel.en.toLowerCase()} first
-                </em>
-              )}
-            </fieldset>
-          )}
-          {item.addOns.length > 0 && (
-            <fieldset className="plain">
-              <legend>Add-ons, for each plate</legend>
-              {item.addOns.map((a) => (
-                <label className="choice" key={a.id}>
-                  <input
-                    type="checkbox"
-                    checked={addOnIds.includes(a.id)}
-                    onChange={(e) =>
-                      setAddOns(e.target.checked ? [...addOnIds, a.id] : addOnIds.filter((x) => x !== a.id))
-                    }
-                  />
-                  <b>{a.name.en}</b>
-                  <span className="mono">+ {formatPaise(a.pricePaise)}</span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <div className="row between">
-            <span className="label">How many</span>
-            <div className="qty">
-              <IconBtn
-                icon={Minus}
-                label="One less"
-                disabled={quantity < 2}
-                onClick={() => setQuantity(quantity - 1)}
-              />
-              <span className="mono">{quantity}</span>
-              <IconBtn
-                icon={Plus}
-                label="One more"
-                disabled={quantity > 98}
-                onClick={() => setQuantity(quantity + 1)}
-              />
-            </div>
-          </div>
-        </div>
-        <footer className="d-foot">
-          <Btn onClick={onClose}>Cancel</Btn>
-          <Btn type="submit" look="primary" icon={Plus}>
-            Add to cart{ok && ` · ${formatPaise(totalPaise)}`}
-          </Btn>
-        </footer>
-      </form>
-    </Dialog>
   );
 }

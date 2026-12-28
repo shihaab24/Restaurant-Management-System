@@ -17,7 +17,11 @@ export interface Cart {
    * Set while an order is being sent, and kept if the answer never came back. The same key is sent again,
    * so the kitchen can never receive it twice (§8).
    */
-  sending: { key: string; expectedSessionId: string | null } | null;
+  sending: { key: string; expectedSessionId: string | null; body?: unknown } | null;
+  /** Takeaway only: the voided bill this cart was started from. */
+  replaces?: { id: string; number: string };
+  /** Takeaway only: the price of one plate when the cashier last saw it, for each line. */
+  seen?: Record<string, number>;
 }
 const PREFIX = 'ahv.cart.';
 const key = (outletId: string, tableId: string) => `cart.${outletId}.${tableId}`;
@@ -33,10 +37,9 @@ export function unsentCarts(outletId?: string): number {
 export const hasCart = (outletId: string, tableId: string) =>
   (load<Cart>(key(outletId, tableId))?.lines.length ?? 0) > 0;
 
-const same = (a: CartLine, b: CartLine) =>
-  a.itemId === b.itemId &&
-  a.optionId === b.optionId &&
-  [...a.addOnIds].sort().join() === [...b.addOnIds].sort().join();
+/** The same dish with the same choices has the same key, so it is one line. */
+export const lineKey = (l: CartLine) => [l.itemId, l.optionId, ...[...l.addOnIds].sort()].join('.');
+const same = (a: CartLine, b: CartLine) => lineKey(a) === lineKey(b);
 
 /** For a table that cannot take orders any more. The person can still see the cart and throw it away. */
 export const leftCart = (outletId: string, tableId: string) => load<Cart>(key(outletId, tableId));
@@ -68,7 +71,7 @@ export function useCart(
     save(name, next.lines.length ? next : null);
     setCart(next);
   };
-  const edit = (lines: CartLine[]) =>
+  const edit = (lines: CartLine[], seen = cart.seen) =>
     put({
       lines,
       sessionId: cart.lines.length ? cart.sessionId : sessionId,
@@ -76,13 +79,16 @@ export function useCart(
       id: cart.lines.length && cart.id ? cart.id : newKey(),
       by: cart.lines.length && cart.by ? cart.by : me,
       sending: null,
+      ...(cart.replaces && { replaces: cart.replaces }),
+      ...(seen && { seen }),
     });
   return {
     ...cart,
     old,
     keep: () => setOld(false),
     has: (line: CartLine) => cart.lines.some((l) => same(l, line)),
-    add: (line: CartLine) => {
+    /** `price` is what the person sees for one plate now. */
+    add: (line: CartLine, price?: number) => {
       const at = cart.lines.findIndex((l) => same(l, line));
       edit(
         at < 0
@@ -90,6 +96,7 @@ export function useCart(
           : cart.lines.map((l, i) =>
               i === at ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l,
             ),
+        price === undefined || at >= 0 ? cart.seen : { ...cart.seen, [lineKey(line)]: price },
       );
     },
     setQuantity: (i: number, quantity: number) =>
@@ -104,13 +111,25 @@ export function useCart(
       put(empty);
     },
     /** Marks the cart as being sent, reusing the key of an attempt whose answer never came. */
-    begin: (expectedSessionId: string | null) => {
-      const sending = cart.sending ?? { key: cart.id ?? newKey(), expectedSessionId };
+    begin: (expectedSessionId: string | null, body?: unknown) => {
+      const sending = cart.sending ?? {
+        key: cart.id ?? newKey(),
+        expectedSessionId,
+        ...(body !== undefined && { body }),
+      };
       put({ ...cart, sending });
       return sending;
     },
     /** The server answered and saved nothing, so the cart can be changed again. */
     refused: () => put({ ...cart, sending: null }),
+    /** The person looked at these prices and accepted them. */
+    accept: (seen: Record<string, number>) => put({ ...cart, seen }),
+    /** Starts a new cart with the dishes of a voided takeaway. */
+    fill: (lines: CartLine[], replaces: { id: string; number: string }) => {
+      setOld(false);
+      put({ lines, sessionId: null, savedAt: Date.now(), id: newKey(), by: me, sending: null, replaces });
+    },
+    unlink: () => put({ ...cart, replaces: undefined, sending: null }),
   };
 }
 
@@ -135,3 +154,7 @@ export function priceLine(l: CartLine, item: MenuItem | undefined) {
       : 0,
   };
 }
+
+export const priceCart = (lines: CartLine[], items: Map<string, MenuItem>) =>
+  lines.map((l) => ({ l, item: items.get(l.itemId), ...priceLine(l, items.get(l.itemId)) }));
+export type PricedLine = ReturnType<typeof priceCart>[number];
