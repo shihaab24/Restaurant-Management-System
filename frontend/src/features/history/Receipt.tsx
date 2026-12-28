@@ -1,8 +1,9 @@
-import { formatDateTime, formatPaise, type Bill } from '@ahvanam/shared';
+import { formatDateTime, formatPaise, orderLabel, orderTypeOf, type Bill } from '@ahvanam/shared';
 import { Totals } from '../floor/BillReview';
 
 /** The bill as printed at 80 mm. The same layout is shown on screen. Bills are always in English (§13). */
 export function Receipt({ b, duplicate, timezone }: { b: Bill; duplicate?: boolean; timezone: string }) {
+  const takeaway = orderTypeOf(b) === 'TAKEAWAY';
   return (
     <div className="invoice bill" lang="en">
       <div className="inv-brand">
@@ -12,6 +13,7 @@ export function Receipt({ b, duplicate, timezone }: { b: Bill; duplicate?: boole
         <span className="mono">GSTIN {b.seller.gstin}</span>
         <span className="mono">FSSAI {b.seller.fssai}</span>
         <b style={{ marginTop: 6 }}>Tax invoice</b>
+        {takeaway && <b style={{ fontSize: 22, lineHeight: 1.3 }}>{orderLabel(b).toUpperCase()}</b>}
       </div>
       {duplicate && <strong className="dup">DUPLICATE</strong>}
       {b.status === 'void' && <strong className="void-mark">VOID</strong>}
@@ -24,10 +26,12 @@ export function Receipt({ b, duplicate, timezone }: { b: Bill; duplicate?: boole
           <dt>Date</dt>
           <dd>{formatDateTime(b.issuedAt, timezone)}</dd>
         </div>
-        <div>
-          <dt>Table</dt>
-          <dd>{b.tables.join('+')}</dd>
-        </div>
+        {!takeaway && (
+          <div>
+            <dt>Table</dt>
+            <dd>{b.tables.join('+')}</dd>
+          </div>
+        )}
         <div>
           <dt>Cashier</dt>
           <dd>{b.issuedBy.name}</dd>

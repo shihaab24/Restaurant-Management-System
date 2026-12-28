@@ -11,8 +11,8 @@ export const useLive = () => use(Context);
 
 /** What each saved change may have altered. Screens fetch it again, so they never trust the message itself. */
 const AFFECTS: Record<EventType, string[]> = {
-  'day.outlet.opened': ['floor', 'days'],
-  'day.outlet.closed': ['floor', 'days', 'report'],
+  'day.outlet.opened': ['floor', 'days', 'takeaway'],
+  'day.outlet.closed': ['floor', 'days', 'report', 'takeaway'],
   'table.session.updated': ['floor', 'session', 'preview'],
   'order.ticket.submitted': ['floor', 'session', 'preview'],
   'order.item.cancelled': ['floor', 'session', 'preview'],

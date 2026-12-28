@@ -1,6 +1,7 @@
-import { CheckCircle, Printer, ProhibitInset } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, CheckCircle, Printer, ProhibitInset } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { api, formatPaise, type Bill } from '@ahvanam/shared';
 import { post } from '../../lib/api';
 import { useOutlet } from '../../lib/auth';
@@ -36,15 +37,30 @@ export function usePrintBill() {
   });
 }
 
+/** For a takeaway that was voided to be started again, until its new bill exists. */
+export function StartAgain({ b }: { b: Bill }) {
+  const { can } = useOutlet();
+  if (b.void?.action !== 'restart' || b.replacedBy || !b.dayOpen || !can('takeaway.create')) return null;
+  return (
+    <Link className="btn oat" to={`/takeaway?restart=${b.id}`}>
+      <I of={ArrowCounterClockwise} />
+      Start again
+    </Link>
+  );
+}
+
 export function BillDialog({
   id,
   first,
   fresh,
+  onCorrected,
   onClose,
 }: {
   id: string;
   first?: Bill;
   fresh?: boolean;
+  /** Told the new bill when a corrected one takes this one's place. */
+  onCorrected?: (id: string) => void;
   onClose: () => void;
 }) {
   const { timezone, can, id: outletId } = useOutlet();
@@ -95,6 +111,7 @@ export function BillDialog({
               Void
             </Btn>
           )}
+          <StartAgain b={b} />
           <Btn onClick={onClose}>Done</Btn>
           <Btn look="primary" icon={Printer} busy={run.isPending} onClick={() => run.mutate(b)}>
             {b.printCount ? 'Print a duplicate' : 'Print bill'}
@@ -105,8 +122,9 @@ export function BillDialog({
         <VoidDialog
           bill={b}
           onClose={() => setVoiding(false)}
-          onDone={() => {
+          onDone={(r) => {
             setVoiding(false);
+            if (r.corrected) onCorrected?.(r.corrected.id);
             void queries.invalidateQueries({ queryKey: [outletId, 'bill', id] });
           }}
         />

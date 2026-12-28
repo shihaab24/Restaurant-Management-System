@@ -97,7 +97,7 @@ function useSeen(o: Outlet, values: object, dirty: boolean, reset: () => void): 
 function useSave<A>(run: (path: string, a: A) => Promise<unknown>, text: string, done?: () => void) {
   const { path } = useOutlet();
   return useAction((a: A) => run(path, a), {
-    refresh: ['outlet', 'floor'],
+    refresh: ['outlet', 'floor', 'takeaway'],
     done: () => {
       toast(text);
       done?.();
