@@ -1,4 +1,13 @@
-import { formatBusinessDate, formatDateTime, formatPaise, type Metrics } from '@ahvanam/shared';
+import {
+  formatBusinessDate,
+  formatDateTime,
+  formatPaise,
+  formatRate,
+  hourName,
+  type Metrics,
+  type Report,
+  type TypeFigures,
+} from '@ahvanam/shared';
 
 export interface TemplateData {
   'staff-invite': { name: string; role: string; organization: string; loginUrl: string };
@@ -8,6 +17,8 @@ export interface TemplateData {
   'bill-voided': {
     invoiceNumber: string;
     outlet: string;
+    /** Missing on emails that were waiting when this was added. */
+    order?: string;
     total: string;
     by: string;
     reason: string;
@@ -25,6 +36,9 @@ export interface TemplateData {
     closedBy: string;
     closedLate: boolean;
     topItems: { name: string; quantity: number }[];
+    /** Missing on emails that were waiting when takeaway was added. */
+    byType?: Report['byType'];
+    takeaway?: Report['takeaway'];
   };
 }
 export type TemplateName = keyof TemplateData;
@@ -37,6 +51,27 @@ export interface Mail {
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+const typeRows = (name: string, f: TypeFigures): [string, string][] => [
+  [`${name}: billed sales`, `${formatPaise(f.billedPaise)} (${formatRate(f.shareBp)} of sales)`],
+  [`${name}: net sales`, formatPaise(f.netPaise)],
+  [`${name}: GST`, formatPaise(f.gstPaise)],
+  [`${name}: bills`, `${f.billCount}, average ${formatPaise(f.averagePaise)}`],
+  [`${name}: voided bills`, `${f.voidedBills} (${formatPaise(f.voidedPaise)})`],
+];
+function takeawayRows({ topItems, hours }: Report['takeaway']): [string, string][] {
+  const busiest = [...hours].sort((a, b) => b.billCount - a.billCount || a.hour - b.hour).slice(0, 3);
+  return [
+    ...topItems.map((t, i): [string, string] => [`Takeaway item ${i + 1}`, `${t.name} × ${t.quantity}`]),
+    ...(busiest.length
+      ? [
+          [
+            'Takeaway busy hours',
+            busiest.map((h) => `${hourName(h.hour)} to ${hourName(h.hour + 1)} (${h.billCount})`).join(', '),
+          ] as [string, string],
+        ]
+      : []),
+  ];
+}
 interface Content {
   subject: string;
   heading: string;
@@ -110,6 +145,7 @@ const templates: { [K in TemplateName]: (d: TemplateData[K]) => Content } = {
     paragraphs: ['The bill keeps its number and stays in the history.'],
     rows: [
       ['Outlet', d.outlet],
+      ...(d.order ? [['Order', d.order] as [string, string]] : []),
       ['Bill total', d.total],
       ['Voided by', d.by],
       ['Reason', d.reason],
@@ -145,6 +181,10 @@ const templates: { [K in TemplateName]: (d: TemplateData[K]) => Content } = {
       ['Opened', `${formatDateTime(d.openedAt, d.timezone)}, ${d.openedBy}`],
       ['Closed', `${formatDateTime(d.closedAt, d.timezone)}, ${d.closedBy}`],
       ...d.topItems.map((t, i): [string, string] => [`Top item ${i + 1}`, `${t.name} × ${t.quantity}`]),
+      ...(d.byType
+        ? [...typeRows('Dine-in', d.byType.dineIn), ...typeRows('Takeaway', d.byType.takeaway)]
+        : []),
+      ...(d.takeaway ? takeawayRows(d.takeaway) : []),
     ],
   }),
 };

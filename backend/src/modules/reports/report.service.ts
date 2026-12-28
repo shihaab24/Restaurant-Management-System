@@ -3,12 +3,13 @@ import {
   addDays,
   eachDay,
   formatBusinessDate,
+  hourName,
   periodRange,
   shiftPeriod,
   type Report,
   type api,
 } from '@ahvanam/shared';
-import { categorySales, reportFigures, salesBy, type Scope } from './report.repository.js';
+import { categorySales, reportFigures, salesBy, takeawayFigures, type Scope } from './report.repository.js';
 
 type Point = Report['trend'][number];
 type Sale = { key: string; billedPaise: number; billCount: number };
@@ -19,7 +20,6 @@ const point = (key: string, label: string, title: string, sales: Sale[]): Point 
   billedPaise: sales.reduce((n, s) => n + s.billedPaise, 0),
   billCount: sales.reduce((n, s) => n + s.billCount, 0),
 });
-const hourName = (h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 
 /** A day is drawn by hour, a week or month by day, a quarter by week and a year by month. */
 async function trend(
@@ -39,8 +39,8 @@ async function trend(
     return Array.from({ length: last - first + 1 }, (_, i) => first + i).map((h) =>
       point(
         String(h),
-        hourName(h % 24),
-        `${hourName(h % 24)} to ${hourName((h + 1) % 24)}`,
+        hourName(h),
+        `${hourName(h)} to ${hourName(h + 1)}`,
         sales.filter((x) => at(x.key) === h),
       ),
     );
@@ -80,16 +80,19 @@ export async function buildReport(
 ): Promise<Report> {
   const { from, to } = periodRange(q.period, q.date);
   const before = periodRange(q.period, shiftPeriod(q.period, q.date, -1));
-  const [now, previous, points, categories] = await Promise.all([
+  const [now, previous, points, categories, takeaway] = await Promise.all([
     reportFigures(s, from, to),
     reportFigures(s, before.from, before.to),
     trend(s, q.period, from, to, timezone),
     categorySales(s, from, to),
+    takeawayFigures(s, from, to, timezone),
   ]);
   return {
     from,
     to,
     metrics: now.metrics,
+    byType: now.byType,
+    takeaway,
     previous: { ...before, billedPaise: previous.metrics.billedPaise, billCount: previous.metrics.billCount },
     trend: points,
     topItems: now.topItems,
