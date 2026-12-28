@@ -327,11 +327,8 @@ function ByType({ r }: { r: Report }) {
     ['GST', (f) => formatPaise(f.gstPaise), formatPaise(m.gstPaise)],
     ['Average bill', (f) => formatPaise(f.averagePaise), formatPaise(m.averagePaise)],
     ['Share of sales', (f) => share(f.shareBp), share(dineIn.shareBp + takeaway.shareBp)],
-    [
-      'Void, not counted',
-      (f) => `${f.voidedBills.toLocaleString('en-IN')} · ${formatPaise(f.voidedPaise)}`,
-      `${m.voidedBills.toLocaleString('en-IN')} · ${formatPaise(m.voidedPaise)}`,
-    ],
+    ['Void bills', (f) => f.voidedBills.toLocaleString('en-IN'), m.voidedBills.toLocaleString('en-IN')],
+    ['Void amount', (f) => formatPaise(f.voidedPaise), formatPaise(m.voidedPaise)],
   ];
   return (
     <article className="card chart whole">

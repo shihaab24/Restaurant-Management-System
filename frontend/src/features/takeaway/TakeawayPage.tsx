@@ -8,7 +8,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { z } from 'zod';
 import { MAX_LINES, api, formatPaise, formatTime, type Menu, type TakeawayRequest } from '@ahvanam/shared';
@@ -171,12 +171,13 @@ function Counter({
     void go('/takeaway', { replace: true });
   };
   // The voided dishes go into an empty cart by themselves. Another cart is never thrown away without asking.
-  const [filled, setFilled] = useState(false);
   const waiting = old && cart.replaces?.id !== old.billId ? old : null;
-  if (waiting && !cart.lines.length && !filled) {
-    setFilled(true);
-    queueMicrotask(() => load(waiting));
-  }
+  const free = !!waiting && !cart.lines.length;
+  useEffect(() => {
+    if (free) queueMicrotask(() => load(waiting));
+    // Only once for each voided bill, when the cart is free for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [free]);
 
   const add = (l: CartLine) => {
     if (cart.lines.length >= MAX_LINES && !cart.has(l))
@@ -197,7 +198,8 @@ function Counter({
       const b = await post(api.bill, `${path}/takeaway/bills`, sending.body, sending.key);
       queries.setQueryData([id, 'bill', b.id], b);
       cart.clear();
-      for (const k of ['bills', 'report']) void queries.invalidateQueries({ queryKey: [id, k] });
+      for (const k of ['bills', 'bill', 'restart', 'report'])
+        void queries.invalidateQueries({ queryKey: [id, k] });
       void go(`/takeaway?bill=${b.id}`, { replace: true });
     } catch (e) {
       setBusy(false);

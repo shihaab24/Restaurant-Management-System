@@ -360,7 +360,7 @@ export function HistoryPage() {
                     <th>Table</th>
                     <th className="c-items">Items</th>
                     <th className="r">Total</th>
-                    <th>Status</th>
+                    <th className="c-state">Status</th>
                     <th className="r c-act">
                       <span className="sr">Open</span>
                     </th>
@@ -391,8 +391,16 @@ export function HistoryPage() {
                       <td className="c-items soft">
                         <span title={b.itemsText}>{b.itemsText}</span>
                       </td>
-                      <td className="r mono">{formatPaise(b.totalPaise)}</td>
-                      <td>
+                      <td className="r mono">
+                        {formatPaise(b.totalPaise)}
+                        {/* A phone has no room for the Status column, but a void bill must stand out. */}
+                        {b.status === 'void' && (
+                          <span className="void-narrow">
+                            <Badge tone="occupied">Void</Badge>
+                          </span>
+                        )}
+                      </td>
+                      <td className="c-state">
                         <Badge tone={b.status === 'void' ? 'occupied' : 'available'}>
                           {b.status === 'void' ? 'Void' : 'Issued'}
                         </Badge>

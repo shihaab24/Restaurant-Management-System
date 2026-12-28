@@ -736,6 +736,23 @@ fieldset.plain > legend {
   }
 }
 
+/* the list of bills on a phone */
+.void-narrow {
+  display: none;
+}
+@container (max-width: 420px) {
+  .ledger .c-state {
+    display: none;
+  }
+  .ledger tr > :nth-last-child(3) {
+    padding-right: 20px;
+  }
+  .void-narrow {
+    display: block;
+    margin-top: 4px;
+  }
+}
+
 /* takeaway */
 .counter-bar {
   display: none;
@@ -787,11 +804,13 @@ fieldset.plain > legend {
 .by-type td:not(:first-child),
 .by-type th:not(:first-child) {
   text-align: right;
+  white-space: nowrap;
 }
 .chart.whole {
   grid-column: 1 / -1;
 }
 .whole .t-wrap {
+  align-self: stretch;
   max-height: none;
 }
 @media (min-width: 1241px) {
